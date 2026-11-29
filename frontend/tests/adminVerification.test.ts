@@ -13,6 +13,7 @@ import {
 import {
   getAdminPharmacyVerificationDetails,
   listAdminPharmacies,
+  listAdminUsers,
   listAllAdminPharmacies,
   loginAdmin,
   submitPharmacyVerificationDecision,
@@ -412,6 +413,114 @@ test("listAllAdminPharmacies calls GET /api/v1/admin/pharmacies with Bearer toke
       () => listAllAdminPharmacies(ADMIN_SESSION),
       (err: { status?: number; code?: string }) =>
         err.status === 500 && err.code === "DATABASE_ERROR"
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
+    else process.env.NEXT_PUBLIC_API_BASE_URL = prevApi;
+  }
+});
+
+test("listAdminUsers calls GET /api/v1/admin/users with Bearer token, filters, pagination, and error handling", async () => {
+  await assert.rejects(
+    () => listAdminUsers(null),
+    (err: { status?: number }) => err.status === 401
+  );
+  await assert.rejects(
+    () => listAdminUsers(OWNER_SESSION),
+    (err: { status?: number }) => err.status === 403
+  );
+
+  const originalFetch = globalThis.fetch;
+  const prevApi = process.env.NEXT_PUBLIC_API_BASE_URL;
+  process.env.NEXT_PUBLIC_API_BASE_URL = "https://backend.example.test";
+
+  try {
+    let requestedUrl = "";
+    let sentAuth: string | null = null;
+
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      requestedUrl = typeof input === "string" ? input : input.toString();
+      sentAuth = new Headers(init?.headers).get("Authorization");
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            items: [
+              {
+                id: "user-1",
+                displayName: "Dr. Rajesh Sharma",
+                email: "owner@careplus.example.com",
+                role: "pharmacy_owner",
+                status: "ACTIVE",
+                associatedPharmacy: {
+                  id: "pharm-1",
+                  name: "CarePlus Pharmacy",
+                  verificationStatus: "PENDING",
+                  isActive: true,
+                },
+                createdAt: "2026-11-28T08:00:00Z",
+                lastSignInAt: "2026-11-29T06:00:00Z",
+              },
+            ],
+            pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const res = await listAdminUsers(ADMIN_SESSION, {
+      search: "rajesh",
+      role: "pharmacy_owner",
+      status: "ACTIVE",
+      sortBy: "name",
+      sortOrder: "asc",
+      page: 1,
+      limit: 20,
+    });
+
+    assert.equal(sentAuth, "Bearer admin-jwt-123");
+    assert.ok(requestedUrl.includes("/api/v1/admin/users?"));
+    assert.ok(requestedUrl.includes("search=rajesh"));
+    assert.ok(requestedUrl.includes("role=pharmacy_owner"));
+    assert.ok(requestedUrl.includes("status=ACTIVE"));
+    assert.equal(res.items.length, 1);
+    assert.equal(res.items[0]?.role, "pharmacy_owner");
+    assert.equal(res.items[0]?.associatedPharmacy?.name, "CarePlus Pharmacy");
+    assert.equal(res.pagination.total, 1);
+
+    // Empty result
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            items: [],
+            pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+
+    const emptyRes = await listAdminUsers(ADMIN_SESSION);
+    assert.deepEqual(emptyRes.items, []);
+    assert.equal(emptyRes.pagination.total, 0);
+
+    // 500 error propagates cleanly
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          success: false,
+          error: { code: "AUTH_UNAVAILABLE", message: "Auth error" },
+        }),
+        { status: 500, headers: { "content-type": "application/json" } }
+      );
+
+    await assert.rejects(
+      () => listAdminUsers(ADMIN_SESSION),
+      (err: { status?: number; code?: string }) =>
+        err.status === 500 && err.code === "AUTH_UNAVAILABLE"
     );
   } finally {
     globalThis.fetch = originalFetch;
@@ -833,6 +942,114 @@ test("listAllAdminPharmacies calls GET /api/v1/admin/pharmacies with Bearer toke
       () => listAllAdminPharmacies(ADMIN_SESSION),
       (err: { status?: number; code?: string }) =>
         err.status === 500 && err.code === "DATABASE_ERROR"
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
+    else process.env.NEXT_PUBLIC_API_BASE_URL = prevApi;
+  }
+});
+
+test("listAdminUsers calls GET /api/v1/admin/users with Bearer token, filters, pagination, and error handling", async () => {
+  await assert.rejects(
+    () => listAdminUsers(null),
+    (err: { status?: number }) => err.status === 401
+  );
+  await assert.rejects(
+    () => listAdminUsers(OWNER_SESSION),
+    (err: { status?: number }) => err.status === 403
+  );
+
+  const originalFetch = globalThis.fetch;
+  const prevApi = process.env.NEXT_PUBLIC_API_BASE_URL;
+  process.env.NEXT_PUBLIC_API_BASE_URL = "https://backend.example.test";
+
+  try {
+    let requestedUrl = "";
+    let sentAuth: string | null = null;
+
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      requestedUrl = typeof input === "string" ? input : input.toString();
+      sentAuth = new Headers(init?.headers).get("Authorization");
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            items: [
+              {
+                id: "user-1",
+                displayName: "Dr. Rajesh Sharma",
+                email: "owner@careplus.example.com",
+                role: "pharmacy_owner",
+                status: "ACTIVE",
+                associatedPharmacy: {
+                  id: "pharm-1",
+                  name: "CarePlus Pharmacy",
+                  verificationStatus: "PENDING",
+                  isActive: true,
+                },
+                createdAt: "2026-11-28T08:00:00Z",
+                lastSignInAt: "2026-11-29T06:00:00Z",
+              },
+            ],
+            pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const res = await listAdminUsers(ADMIN_SESSION, {
+      search: "rajesh",
+      role: "pharmacy_owner",
+      status: "ACTIVE",
+      sortBy: "name",
+      sortOrder: "asc",
+      page: 1,
+      limit: 20,
+    });
+
+    assert.equal(sentAuth, "Bearer admin-jwt-123");
+    assert.ok(requestedUrl.includes("/api/v1/admin/users?"));
+    assert.ok(requestedUrl.includes("search=rajesh"));
+    assert.ok(requestedUrl.includes("role=pharmacy_owner"));
+    assert.ok(requestedUrl.includes("status=ACTIVE"));
+    assert.equal(res.items.length, 1);
+    assert.equal(res.items[0]?.role, "pharmacy_owner");
+    assert.equal(res.items[0]?.associatedPharmacy?.name, "CarePlus Pharmacy");
+    assert.equal(res.pagination.total, 1);
+
+    // Empty result
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            items: [],
+            pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+
+    const emptyRes = await listAdminUsers(ADMIN_SESSION);
+    assert.deepEqual(emptyRes.items, []);
+    assert.equal(emptyRes.pagination.total, 0);
+
+    // 500 error propagates cleanly
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          success: false,
+          error: { code: "AUTH_UNAVAILABLE", message: "Auth error" },
+        }),
+        { status: 500, headers: { "content-type": "application/json" } }
+      );
+
+    await assert.rejects(
+      () => listAdminUsers(ADMIN_SESSION),
+      (err: { status?: number; code?: string }) =>
+        err.status === 500 && err.code === "AUTH_UNAVAILABLE"
     );
   } finally {
     globalThis.fetch = originalFetch;
