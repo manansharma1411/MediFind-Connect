@@ -16,6 +16,10 @@ import {
   createAdminAnalyticsController,
 } from '../controllers/adminAnalyticsController.js';
 import {
+  adminAuditController,
+  createAdminAuditController,
+} from '../controllers/adminAuditController.js';
+import {
   AdminRoleChecker,
   createRequireAdmin,
   requireAdmin,
@@ -25,12 +29,14 @@ import { AdminVerificationService } from '../services/adminVerificationService.j
 import { AdminUserService } from '../services/adminUserService.js';
 import { AdminMedicineService } from '../services/adminMedicineService.js';
 import { AdminAnalyticsService } from '../services/adminAnalyticsService.js';
+import { AdminAuditService } from '../services/adminAuditService.js';
 
 export function createAdminRouter(options?: {
   verificationService?: AdminVerificationService;
   userService?: AdminUserService;
   medicineService?: AdminMedicineService;
   analyticsService?: AdminAnalyticsService;
+  auditService?: AdminAuditService;
   tokenVerifier?: TokenVerifier;
   adminRoleChecker?: AdminRoleChecker;
 }): Router {
@@ -47,6 +53,9 @@ export function createAdminRouter(options?: {
   const analyticsCtrl = options?.analyticsService
     ? createAdminAnalyticsController(options.analyticsService)
     : adminAnalyticsController;
+  const auditCtrl = options?.auditService
+    ? createAdminAuditController(options.auditService)
+    : adminAuditController;
   const adminGuard =
     options?.tokenVerifier || options?.adminRoleChecker
       ? createRequireAdmin(options.tokenVerifier, options.adminRoleChecker)
@@ -78,6 +87,9 @@ export function createAdminRouter(options?: {
 
   // Platform Analytics (strictly admin-only, k-anonymous & aggregated)
   router.get('/analytics', analyticsCtrl.getPlatformAnalytics);
+
+  // Immutable Audit Logs (strictly admin-only, read-only)
+  router.get('/audit-logs', auditCtrl.listAuditLogs);
 
   return router;
 }
