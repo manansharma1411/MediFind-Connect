@@ -21,6 +21,7 @@ import type {
   AdminMedicineRecord,
   AdminPharmacyVerificationRecord,
   AdminPlatformAnalyticsData,
+  AdminPlatformSettings,
   AdminUserRecord,
   AdminVerificationListResponse,
   AdminVerificationStatus,
@@ -28,6 +29,7 @@ import type {
   AuditTargetEntityType,
   PlatformUserRole,
   AdminUserAccountStatus,
+  UpdateAdminSettingsPayload,
 } from "../types/adminVerification.ts";
 import type { PaginationMeta } from "../types/aiIntelligence.ts";
 
@@ -183,6 +185,39 @@ export interface AdminUsersQuery {
   sortOrder?: "asc" | "desc";
   page?: number;
   limit?: number;
+}
+
+export async function getAdminPlatformSettings(
+  session: PharmacySession | null,
+  signal?: AbortSignal
+): Promise<AdminPlatformSettings> {
+  const validSession = assertAdminSession(session);
+
+  const res = await apiClient.get<
+    ApiResponse<{ settings: AdminPlatformSettings }>
+  >("/api/v1/admin/settings", {
+    headers: authHeaders(validSession),
+    signal,
+  });
+
+  return res.data.settings;
+}
+
+export async function updateAdminPlatformSettings(
+  session: PharmacySession | null,
+  payload: UpdateAdminSettingsPayload,
+  signal?: AbortSignal
+): Promise<AdminPlatformSettings> {
+  const validSession = assertAdminSession(session);
+
+  const res = await apiClient.patch<
+    ApiResponse<{ settings: AdminPlatformSettings }>
+  >("/api/v1/admin/settings", payload, {
+    headers: authHeaders(validSession),
+    signal,
+  });
+
+  return res.data.settings;
 }
 
 export interface AdminAuditLogsQuery {
