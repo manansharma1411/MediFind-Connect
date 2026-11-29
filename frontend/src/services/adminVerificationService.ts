@@ -12,8 +12,11 @@ import type { ApiError, ApiResponse } from "../types/api.ts";
 import type { PharmacySession } from "../types/pharmacy.ts";
 import type {
   AdminPharmacyVerificationRecord,
+  AdminUserRecord,
   AdminVerificationListResponse,
   AdminVerificationStatus,
+  PlatformUserRole,
+  AdminUserAccountStatus,
 } from "../types/adminVerification.ts";
 import type { PaginationMeta } from "../types/aiIntelligence.ts";
 
@@ -159,6 +162,73 @@ export interface AdminAllPharmaciesQuery {
   sortOrder?: "asc" | "desc";
   page?: number;
   limit?: number;
+}
+
+export interface AdminUsersQuery {
+  search?: string;
+  role?: PlatformUserRole | "ALL";
+  status?: AdminUserAccountStatus | "ALL";
+  sortBy?: "createdAt" | "name" | "email" | "role";
+  sortOrder?: "asc" | "desc";
+  page?: number;
+  limit?: number;
+}
+
+export async function listAdminUsers(
+  session: PharmacySession | null,
+  params: AdminUsersQuery = {},
+  signal?: AbortSignal
+): Promise<{
+  items: AdminUserRecord[];
+  pagination: PaginationMeta;
+}> {
+  const validSession = assertAdminSession(session);
+
+  const qs = new URLSearchParams();
+  if (params.search?.trim()) qs.set("search", params.search.trim());
+  if (params.role) qs.set("role", params.role);
+  if (params.status) qs.set("status", params.status);
+  if (params.sortBy) qs.set("sortBy", params.sortBy);
+  if (params.sortOrder) qs.set("sortOrder", params.sortOrder);
+  qs.set("page", String(params.page ?? 1));
+  qs.set("limit", String(params.limit ?? 20));
+
+  const res = await apiClient.get<
+    ApiResponse<{
+      items?: AdminUserRecord[] | null;
+      pagination?: {
+        page?: number;
+        limit?: number;
+        total?: number;
+        totalPages?: number;
+      } | null;
+    }>
+  >(`/api/v1/admin/users?${qs.toString()}`, {
+    headers: authHeaders(validSession),
+    signal,
+  });
+
+  const rawItems = Array.isArray(res.data?.items) ? res.data.items : [];
+  const rawPag = res.data?.pagination;
+
+  return {
+    items: rawItems.map((u) => ({
+      id: String(u.id),
+      displayName: u.displayName ?? "Unnamed User",
+      email: u.email ?? null,
+      role: u.role ?? "patient",
+      status: u.status === "SUSPENDED" ? "SUSPENDED" : "ACTIVE",
+      associatedPharmacy: u.associatedPharmacy ?? null,
+      createdAt: u.createdAt ?? "",
+      lastSignInAt: u.lastSignInAt ?? null,
+    })),
+    pagination: {
+      page: rawPag?.page ?? params.page ?? 1,
+      pageSize: rawPag?.limit ?? params.limit ?? 20,
+      total: rawPag?.total ?? rawItems.length,
+      totalPages: rawPag?.totalPages ?? (rawItems.length > 0 ? 1 : 0),
+    },
+  };
 }
 
 export async function listAllAdminPharmacies(
