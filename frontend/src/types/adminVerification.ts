@@ -73,3 +73,57 @@ export interface AdminUserRecord {
   createdAt: string;
   lastSignInAt: string | null;
 }
+
+export type AdminDosageForm =
+  | "Tablet"
+  | "Capsule"
+  | "Syrup"
+  | "Injection"
+  | "Ointment"
+  | "Inhaler"
+  | "Drops"
+  | "Other";
+
+export type AdminStorageCondition =
+  | "Ambient"
+  | "Refrigerated (2-8C)"
+  | "Cold Storage"
+  | "Controlled Substance";
+
+export interface AdminBrandAliasRecord {
+  id: string;
+  brandName: string;
+  manufacturer: string;
+}
+
+export interface AdminMedicineRecord {
+  id: string;
+  canonicalName: string;
+  displayName: string;
+  genericName: string;
+  therapeuticClass: string | null;
+  dosageForm: AdminDosageForm;
+  strength: string;
+  packSize: string;
+  isPrescriptionRequired: boolean;
+  storageCondition: AdminStorageCondition;
+  isActive: boolean;
+  brandAliases: AdminBrandAliasRecord[];
+  inventoryCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminMedicinePayload {
+  genericName: string;
+  displayName: string;
+  therapeuticClass?: string | null;
+  dosageForm: AdminDosageForm;
+  strength: string;
+  packSize: string;
+  isPrescriptionRequired: boolean;
+  storageCondition: AdminStorageCondition;
+  isActive: boolean;
+  brandAliases: Array<{ brandName: string; manufacturer?: string }>;
+  reason?: string;
+}

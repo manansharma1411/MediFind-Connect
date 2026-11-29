@@ -2,21 +2,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   filterVerificationRecords,
+  formatBrandAliasesInput,
   getAdminDataStatusBadge,
   getVerificationStatusMeta,
   isAuthorizedAdminEmail,
   isAuthorizedAdminSession,
   mapAdminPharmacyRecord,
   paginateVerificationRecords,
+  parseBrandAliasesInput,
   validateRejectionReason,
 } from "../src/lib/adminVerificationUtils.ts";
 import {
+  createAdminMedicine,
   getAdminPharmacyVerificationDetails,
+  listAdminMedicines,
   listAdminPharmacies,
   listAdminUsers,
   listAllAdminPharmacies,
   loginAdmin,
   submitPharmacyVerificationDecision,
+  updateAdminMedicine,
 } from "../src/services/adminVerificationService.ts";
 import type { PharmacySession } from "../src/types/pharmacy.ts";
 import type { AdminPharmacyVerificationRecord } from "../src/types/adminVerification.ts";
@@ -522,6 +527,157 @@ test("listAdminUsers calls GET /api/v1/admin/users with Bearer token, filters, p
       (err: { status?: number; code?: string }) =>
         err.status === 500 && err.code === "AUTH_UNAVAILABLE"
     );
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
+    else process.env.NEXT_PUBLIC_API_BASE_URL = prevApi;
+  }
+});
+
+test("admin medicine CRUD (GET/POST/PATCH /api/v1/admin/medicines) and brand alias helpers work cleanly", async () => {
+  const parsed = parseBrandAliasesInput("Dolo 650 | Micro Labs\nCalpol 650");
+  assert.deepEqual(parsed, [
+    { brandName: "Dolo 650", manufacturer: "Micro Labs" },
+    { brandName: "Calpol 650", manufacturer: "Generic / Unspecified" },
+  ]);
+  assert.equal(
+    formatBrandAliasesInput([
+      { id: "1", brandName: "Dolo 650", manufacturer: "Micro Labs" },
+    ]),
+    "Dolo 650 | Micro Labs"
+  );
+
+  await assert.rejects(
+    () => listAdminMedicines(null),
+    (err: { status?: number }) => err.status === 401
+  );
+  await assert.rejects(
+    () => listAdminMedicines(OWNER_SESSION),
+    (err: { status?: number }) => err.status === 403
+  );
+
+  const originalFetch = globalThis.fetch;
+  const prevApi = process.env.NEXT_PUBLIC_API_BASE_URL;
+  process.env.NEXT_PUBLIC_API_BASE_URL = "https://backend.example.test";
+
+  try {
+    let lastMethod: string | undefined;
+    let lastUrl = "";
+    let lastAuth: string | null = null;
+
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      lastUrl = typeof input === "string" ? input : input.toString();
+      lastMethod = init?.method;
+      lastAuth = new Headers(init?.headers).get("Authorization");
+
+      if (lastUrl.includes("/api/v1/admin/medicines?") && lastMethod === "GET") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              items: [
+                {
+                  id: "med-1",
+                  canonicalName: "Paracetamol 650mg Tablet",
+                  displayName: "Paracetamol 650mg Tablet",
+                  genericName: "Paracetamol",
+                  dosageForm: "Tablet",
+                  strength: "650mg",
+                  packSize: "Strip of 15",
+                  isPrescriptionRequired: false,
+                  storageCondition: "Ambient",
+                  isActive: true,
+                  brandAliases: [
+                    { id: "b-1", brandName: "Dolo 650", manufacturer: "Micro Labs" },
+                  ],
+                  inventoryCount: 4,
+                  createdAt: "2026-11-28T08:00:00Z",
+                  updatedAt: "2026-11-28T08:00:00Z",
+                },
+              ],
+              pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      if (lastUrl === "https://backend.example.test/api/v1/admin/medicines" && lastMethod === "POST") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              id: "med-2",
+              displayName: "Azithromycin 500mg Tablet",
+              genericName: "Azithromycin",
+              dosageForm: "Tablet",
+              strength: "500mg",
+              packSize: "Strip of 5",
+              isPrescriptionRequired: true,
+              storageCondition: "Ambient",
+              isActive: true,
+              brandAliases: [
+                { id: "b-2", brandName: "Azithral 500", manufacturer: "Alembic" },
+              ],
+            },
+          }),
+          { status: 201, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      if (lastUrl === "https://backend.example.test/api/v1/admin/medicines/med-2" && lastMethod === "PATCH") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              id: "med-2",
+              displayName: "Azithromycin 500mg Tablet",
+              genericName: "Azithromycin",
+              dosageForm: "Tablet",
+              strength: "500mg",
+              packSize: "Strip of 5",
+              isPrescriptionRequired: true,
+              storageCondition: "Ambient",
+              isActive: false,
+              brandAliases: [],
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      return new Response(null, { status: 404 });
+    };
+
+    const listRes = await listAdminMedicines(ADMIN_SESSION, {
+      search: "Paracetamol",
+      dosageForm: "Tablet",
+      status: "ACTIVE",
+    });
+    assert.equal(lastAuth, "Bearer admin-jwt-123");
+    assert.ok(lastUrl.includes("/api/v1/admin/medicines?"));
+    assert.equal(listRes.items.length, 1);
+    assert.equal(listRes.items[0]?.brandAliases[0]?.brandName, "Dolo 650");
+
+    const created = await createAdminMedicine(ADMIN_SESSION, {
+      displayName: "Azithromycin 500mg Tablet",
+      genericName: "Azithromycin",
+      dosageForm: "Tablet",
+      strength: "500mg",
+      packSize: "Strip of 5",
+      isPrescriptionRequired: true,
+      storageCondition: "Ambient",
+      isActive: true,
+      brandAliases: [{ brandName: "Azithral 500", manufacturer: "Alembic" }],
+    });
+    assert.equal(created.id, "med-2");
+    assert.equal(created.brandAliases[0]?.brandName, "Azithral 500");
+
+    const updated = await updateAdminMedicine(ADMIN_SESSION, "med-2", {
+      isActive: false,
+      brandAliases: [],
+    });
+    assert.equal(updated.isActive, false);
   } finally {
     globalThis.fetch = originalFetch;
     if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
@@ -1051,6 +1207,157 @@ test("listAdminUsers calls GET /api/v1/admin/users with Bearer token, filters, p
       (err: { status?: number; code?: string }) =>
         err.status === 500 && err.code === "AUTH_UNAVAILABLE"
     );
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
+    else process.env.NEXT_PUBLIC_API_BASE_URL = prevApi;
+  }
+});
+
+test("admin medicine CRUD (GET/POST/PATCH /api/v1/admin/medicines) and brand alias helpers work cleanly", async () => {
+  const parsed = parseBrandAliasesInput("Dolo 650 | Micro Labs\nCalpol 650");
+  assert.deepEqual(parsed, [
+    { brandName: "Dolo 650", manufacturer: "Micro Labs" },
+    { brandName: "Calpol 650", manufacturer: "Generic / Unspecified" },
+  ]);
+  assert.equal(
+    formatBrandAliasesInput([
+      { id: "1", brandName: "Dolo 650", manufacturer: "Micro Labs" },
+    ]),
+    "Dolo 650 | Micro Labs"
+  );
+
+  await assert.rejects(
+    () => listAdminMedicines(null),
+    (err: { status?: number }) => err.status === 401
+  );
+  await assert.rejects(
+    () => listAdminMedicines(OWNER_SESSION),
+    (err: { status?: number }) => err.status === 403
+  );
+
+  const originalFetch = globalThis.fetch;
+  const prevApi = process.env.NEXT_PUBLIC_API_BASE_URL;
+  process.env.NEXT_PUBLIC_API_BASE_URL = "https://backend.example.test";
+
+  try {
+    let lastMethod: string | undefined;
+    let lastUrl = "";
+    let lastAuth: string | null = null;
+
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      lastUrl = typeof input === "string" ? input : input.toString();
+      lastMethod = init?.method;
+      lastAuth = new Headers(init?.headers).get("Authorization");
+
+      if (lastUrl.includes("/api/v1/admin/medicines?") && lastMethod === "GET") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              items: [
+                {
+                  id: "med-1",
+                  canonicalName: "Paracetamol 650mg Tablet",
+                  displayName: "Paracetamol 650mg Tablet",
+                  genericName: "Paracetamol",
+                  dosageForm: "Tablet",
+                  strength: "650mg",
+                  packSize: "Strip of 15",
+                  isPrescriptionRequired: false,
+                  storageCondition: "Ambient",
+                  isActive: true,
+                  brandAliases: [
+                    { id: "b-1", brandName: "Dolo 650", manufacturer: "Micro Labs" },
+                  ],
+                  inventoryCount: 4,
+                  createdAt: "2026-11-28T08:00:00Z",
+                  updatedAt: "2026-11-28T08:00:00Z",
+                },
+              ],
+              pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      if (lastUrl === "https://backend.example.test/api/v1/admin/medicines" && lastMethod === "POST") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              id: "med-2",
+              displayName: "Azithromycin 500mg Tablet",
+              genericName: "Azithromycin",
+              dosageForm: "Tablet",
+              strength: "500mg",
+              packSize: "Strip of 5",
+              isPrescriptionRequired: true,
+              storageCondition: "Ambient",
+              isActive: true,
+              brandAliases: [
+                { id: "b-2", brandName: "Azithral 500", manufacturer: "Alembic" },
+              ],
+            },
+          }),
+          { status: 201, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      if (lastUrl === "https://backend.example.test/api/v1/admin/medicines/med-2" && lastMethod === "PATCH") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              id: "med-2",
+              displayName: "Azithromycin 500mg Tablet",
+              genericName: "Azithromycin",
+              dosageForm: "Tablet",
+              strength: "500mg",
+              packSize: "Strip of 5",
+              isPrescriptionRequired: true,
+              storageCondition: "Ambient",
+              isActive: false,
+              brandAliases: [],
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      return new Response(null, { status: 404 });
+    };
+
+    const listRes = await listAdminMedicines(ADMIN_SESSION, {
+      search: "Paracetamol",
+      dosageForm: "Tablet",
+      status: "ACTIVE",
+    });
+    assert.equal(lastAuth, "Bearer admin-jwt-123");
+    assert.ok(lastUrl.includes("/api/v1/admin/medicines?"));
+    assert.equal(listRes.items.length, 1);
+    assert.equal(listRes.items[0]?.brandAliases[0]?.brandName, "Dolo 650");
+
+    const created = await createAdminMedicine(ADMIN_SESSION, {
+      displayName: "Azithromycin 500mg Tablet",
+      genericName: "Azithromycin",
+      dosageForm: "Tablet",
+      strength: "500mg",
+      packSize: "Strip of 5",
+      isPrescriptionRequired: true,
+      storageCondition: "Ambient",
+      isActive: true,
+      brandAliases: [{ brandName: "Azithral 500", manufacturer: "Alembic" }],
+    });
+    assert.equal(created.id, "med-2");
+    assert.equal(created.brandAliases[0]?.brandName, "Azithral 500");
+
+    const updated = await updateAdminMedicine(ADMIN_SESSION, "med-2", {
+      isActive: false,
+      brandAliases: [],
+    });
+    assert.equal(updated.isActive, false);
   } finally {
     globalThis.fetch = originalFetch;
     if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
