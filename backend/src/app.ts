@@ -15,6 +15,7 @@ import { AiIntelligenceService } from './services/aiIntelligenceService.js';
 import { AdminVerificationService } from './services/adminVerificationService.js';
 import { AdminUserService } from './services/adminUserService.js';
 import { AdminMedicineService } from './services/adminMedicineService.js';
+import { AdminAnalyticsService } from './services/adminAnalyticsService.js';
 import { AdminRoleChecker, TokenVerifier } from './middleware/auth.js';
 
 export function createApp(options?: {
@@ -26,6 +27,7 @@ export function createApp(options?: {
   adminVerificationService?: AdminVerificationService;
   adminUserService?: AdminUserService;
   adminMedicineService?: AdminMedicineService;
+  adminAnalyticsService?: AdminAnalyticsService;
   tokenVerifier?: TokenVerifier;
   adminRoleChecker?: AdminRoleChecker;
   signalRateLimitMax?: number;
@@ -95,17 +97,19 @@ export function createApp(options?: {
       : intelligenceRoutes;
   app.use('/api/v1/intelligence', v1Intelligence);
 
-  // Mount v1 Administrator Verification, User & Master Medicine Catalog routes (strictly admin-only)
+  // Mount v1 Administrator Verification, User, Master Medicine Catalog & Analytics routes (strictly admin-only)
   const v1Admin =
     options?.adminVerificationService ||
     options?.adminUserService ||
     options?.adminMedicineService ||
+    options?.adminAnalyticsService ||
     options?.tokenVerifier ||
     options?.adminRoleChecker
       ? createAdminRouter({
           verificationService: options.adminVerificationService,
           userService: options.adminUserService,
           medicineService: options.adminMedicineService,
+          analyticsService: options.adminAnalyticsService,
           tokenVerifier: options.tokenVerifier,
           adminRoleChecker: options.adminRoleChecker,
         })
