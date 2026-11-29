@@ -608,9 +608,12 @@ export interface AdminBrandAlias {
 
 export interface AdminMedicineCatalogEntry {
   id: string;
+  name: string;
   canonicalName: string;
   displayName: string;
   genericName: string;
+  brand: string | null;
+  category: string | null;
   therapeuticClass: string | null;
   dosageForm: DosageForm;
   strength: string;
