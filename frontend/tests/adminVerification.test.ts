@@ -987,6 +987,192 @@ test("admin settings (GET/PATCH /api/v1/admin/settings) loads, updates, and prop
   }
 });
 
+test("admin overview dashboard fetches total users, total medicines, and newest-first audit logs with 401/403/500 and empty handling", async () => {
+  const originalFetch = globalThis.fetch;
+  const prevApi = process.env.NEXT_PUBLIC_API_BASE_URL;
+  process.env.NEXT_PUBLIC_API_BASE_URL = "https://backend.example.test";
+
+  try {
+    const requestedUrls: string[] = [];
+    const authHeadersSeen: Array<string | null> = [];
+
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      requestedUrls.push(url);
+      authHeadersSeen.push(new Headers(init?.headers).get("Authorization"));
+
+      if (url.includes("/api/v1/admin/users?")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              items: [
+                {
+                  id: "u-1",
+                  email: "owner@example.com",
+                  name: "Owner",
+                  phone: null,
+                  role: "pharmacy_owner",
+                  status: "ACTIVE",
+                  associatedPharmacy: null,
+                  createdAt: "2026-11-28T08:00:00Z",
+                  lastSignInAt: null,
+                },
+              ],
+              pagination: { page: 1, limit: 1, total: 42, totalPages: 42 },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      if (url.includes("/api/v1/admin/medicines?")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              items: [
+                {
+                  id: "med-1",
+                  canonicalName: "Paracetamol 650mg Tablet",
+                  displayName: "Paracetamol 650mg Tablet",
+                  genericName: "Paracetamol",
+                  dosageForm: "Tablet",
+                  strength: "650mg",
+                  packSize: "Strip of 15",
+                  isPrescriptionRequired: false,
+                  storageCondition: "Ambient",
+                  isActive: true,
+                  brandAliases: [],
+                  inventoryCount: 3,
+                  createdAt: "2026-11-28T08:00:00Z",
+                },
+              ],
+              pagination: { page: 1, limit: 1, total: 128, totalPages: 128 },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      if (url.includes("/api/v1/admin/audit-logs?")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              items: [
+                {
+                  id: "evt-new",
+                  actorId: "admin-1",
+                  actorEmail: "admin676@gmail.com",
+                  actorName: "Super Admin",
+                  action: "APPROVE",
+                  targetEntityType: "PHARMACY",
+                  targetEntityId: "pharm-1",
+                  targetLabel: "Apollo Care",
+                  reason: "Verified drug licence",
+                  createdAt: "2026-11-29T12:15:00Z",
+                  metadata: {},
+                },
+                {
+                  id: "evt-old",
+                  actorId: "admin-1",
+                  actorEmail: "admin676@gmail.com",
+                  actorName: "Super Admin",
+                  action: "REJECT",
+                  targetEntityType: "PHARMACY",
+                  targetEntityId: "pharm-2",
+                  targetLabel: "Fake Store",
+                  reason: "Expired licence",
+                  createdAt: "2026-11-29T10:00:00Z",
+                  metadata: {},
+                },
+              ],
+              pagination: { page: 1, limit: 6, total: 2, totalPages: 1 },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      return new Response(null, { status: 404 });
+    };
+
+    const [usersRes, medicinesRes, auditRes] = await Promise.all([
+      listAdminUsers(ADMIN_SESSION, { page: 1, limit: 1 }),
+      listAdminMedicines(ADMIN_SESSION, { page: 1, limit: 1 }),
+      listAdminAuditLogs(ADMIN_SESSION, { page: 1, limit: 6, sortOrder: "desc" }),
+    ]);
+
+    assert.equal(authHeadersSeen.every((h) => h === "Bearer admin-jwt-123"), true);
+    assert.ok(requestedUrls.some((u) => u.includes("/api/v1/admin/users?page=1&limit=1")));
+    assert.ok(requestedUrls.some((u) => u.includes("/api/v1/admin/medicines?page=1&limit=1")));
+    assert.ok(
+      requestedUrls.some(
+        (u) => u.includes("/api/v1/admin/audit-logs?") && u.includes("sortOrder=desc") && u.includes("limit=6")
+      )
+    );
+    assert.equal(usersRes.pagination.total, 42);
+    assert.equal(medicinesRes.pagination.total, 128);
+    assert.equal(auditRes.items.length, 2);
+    assert.equal(auditRes.items[0]?.action, "APPROVE");
+    assert.equal(auditRes.items[1]?.action, "REJECT");
+
+    // Empty responses
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: { items: [], pagination: { page: 1, limit: 6, total: 0, totalPages: 0 } },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+
+    const [emptyUsers, emptyMedicines, emptyAudit] = await Promise.all([
+      listAdminUsers(ADMIN_SESSION, { page: 1, limit: 1 }),
+      listAdminMedicines(ADMIN_SESSION, { page: 1, limit: 1 }),
+      listAdminAuditLogs(ADMIN_SESSION, { page: 1, limit: 6, sortOrder: "desc" }),
+    ]);
+    assert.equal(emptyUsers.pagination.total, 0);
+    assert.equal(emptyMedicines.pagination.total, 0);
+    assert.deepEqual(emptyAudit.items, []);
+
+    // Backend 401, 403, and 500 responses propagate
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({ success: false, error: { code: "UNAUTHORIZED", message: "Token expired" } }),
+        { status: 401, headers: { "content-type": "application/json" } }
+      );
+    await assert.rejects(
+      () => listAdminUsers(ADMIN_SESSION, { page: 1, limit: 1 }),
+      (err: { status?: number }) => err.status === 401
+    );
+
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({ success: false, error: { code: "FORBIDDEN", message: "Admin only" } }),
+        { status: 403, headers: { "content-type": "application/json" } }
+      );
+    await assert.rejects(
+      () => listAdminMedicines(ADMIN_SESSION, { page: 1, limit: 1 }),
+      (err: { status?: number }) => err.status === 403
+    );
+
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({ success: false, error: { code: "INTERNAL_ERROR", message: "Database down" } }),
+        { status: 500, headers: { "content-type": "application/json" } }
+      );
+    await assert.rejects(
+      () => listAdminAuditLogs(ADMIN_SESSION, { page: 1, limit: 6, sortOrder: "desc" }),
+      (err: { status?: number }) => err.status === 500
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
+    else process.env.NEXT_PUBLIC_API_BASE_URL = prevApi;
+  }
+});
 test("isAuthorizedAdminEmail restricts to configured admin email and loginAdmin verifies via Supabase + backend", async () => {
   assert.equal(isAuthorizedAdminEmail("admin676@gmail.com"), true);
   assert.equal(isAuthorizedAdminEmail("  ADMIN676@GMAIL.COM "), true);
