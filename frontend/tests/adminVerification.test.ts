@@ -15,6 +15,7 @@ import {
 import {
   createAdminMedicine,
   getAdminPharmacyVerificationDetails,
+  getAdminPlatformAnalytics,
   listAdminMedicines,
   listAdminPharmacies,
   listAdminUsers,
@@ -678,6 +679,109 @@ test("admin medicine CRUD (GET/POST/PATCH /api/v1/admin/medicines) and brand ali
       brandAliases: [],
     });
     assert.equal(updated.isActive, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
+    else process.env.NEXT_PUBLIC_API_BASE_URL = prevApi;
+  }
+});
+
+test("getAdminPlatformAnalytics calls GET /api/v1/admin/analytics with Bearer token and preserves suppressed metrics", async () => {
+  await assert.rejects(
+    () => getAdminPlatformAnalytics(null),
+    (err: { status?: number }) => err.status === 401
+  );
+  await assert.rejects(
+    () => getAdminPlatformAnalytics(OWNER_SESSION),
+    (err: { status?: number }) => err.status === 403
+  );
+
+  const originalFetch = globalThis.fetch;
+  const prevApi = process.env.NEXT_PUBLIC_API_BASE_URL;
+  process.env.NEXT_PUBLIC_API_BASE_URL = "https://backend.example.test";
+
+  try {
+    let sentUrl = "";
+    let sentAuth: string | null = null;
+
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      sentUrl = typeof input === "string" ? input : input.toString();
+      sentAuth = new Headers(init?.headers).get("Authorization");
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            filters: {
+              from: "2026-10-30",
+              to: "2026-11-29",
+              period: "30d",
+              city: "Bhopal",
+            },
+            pharmacyNetwork: {
+              totalRegistered: 12,
+              verified: 8,
+              pendingVerification: 3,
+              rejected: 1,
+              suspended: 0,
+              active: 11,
+              newRegistrationsInPeriod: 4,
+            },
+            medicineAvailability: {
+              totalCanonicalMedicines: 50,
+              activeCanonicalMedicines: 48,
+              availableMedicines: 40,
+              lowStockMedicines: 5,
+              outOfStockMedicines: 3,
+              coveragePercent: 83.3,
+            },
+            patientDemand: {
+              privacyThreshold: 5,
+              isVolumeSuppressed: true,
+              totalSearchVolume: null,
+              unmetDemandSignals: null,
+              unmetDemandRatePercent: null,
+              suppressedTrendBuckets: 2,
+              trends: [],
+              popularCategories: [],
+              regionalDemand: [],
+            },
+            collaboration: {
+              totalRequests: 6,
+              pendingRequests: 2,
+              completedTransfers: 3,
+              rejectedOrCancelled: 1,
+              completionRatePercent: 50,
+            },
+            regionalInsights: [
+              {
+                city: "Bhopal",
+                pharmacyCount: 12,
+                verifiedPharmacyCount: 8,
+                availableMedicinesCount: 40,
+                demandSignals: null,
+                unmetSignals: null,
+                supplyDemandGapPercent: null,
+              },
+            ],
+            generatedAt: "2026-11-29T11:30:00Z",
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const analytics = await getAdminPlatformAnalytics(ADMIN_SESSION, {
+      period: "30d",
+      city: "Bhopal",
+    });
+
+    assert.equal(sentAuth, "Bearer admin-jwt-123");
+    assert.ok(sentUrl.includes("/api/v1/admin/analytics?"));
+    assert.ok(sentUrl.includes("period=30d"));
+    assert.ok(sentUrl.includes("city=Bhopal"));
+    assert.equal(analytics.patientDemand.isVolumeSuppressed, true);
+    assert.equal(analytics.patientDemand.totalSearchVolume, null);
+    assert.equal(analytics.regionalInsights[0]?.demandSignals, null);
   } finally {
     globalThis.fetch = originalFetch;
     if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
@@ -1358,6 +1462,109 @@ test("admin medicine CRUD (GET/POST/PATCH /api/v1/admin/medicines) and brand ali
       brandAliases: [],
     });
     assert.equal(updated.isActive, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
+    else process.env.NEXT_PUBLIC_API_BASE_URL = prevApi;
+  }
+});
+
+test("getAdminPlatformAnalytics calls GET /api/v1/admin/analytics with Bearer token and preserves suppressed metrics", async () => {
+  await assert.rejects(
+    () => getAdminPlatformAnalytics(null),
+    (err: { status?: number }) => err.status === 401
+  );
+  await assert.rejects(
+    () => getAdminPlatformAnalytics(OWNER_SESSION),
+    (err: { status?: number }) => err.status === 403
+  );
+
+  const originalFetch = globalThis.fetch;
+  const prevApi = process.env.NEXT_PUBLIC_API_BASE_URL;
+  process.env.NEXT_PUBLIC_API_BASE_URL = "https://backend.example.test";
+
+  try {
+    let sentUrl = "";
+    let sentAuth: string | null = null;
+
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      sentUrl = typeof input === "string" ? input : input.toString();
+      sentAuth = new Headers(init?.headers).get("Authorization");
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            filters: {
+              from: "2026-10-30",
+              to: "2026-11-29",
+              period: "30d",
+              city: "Bhopal",
+            },
+            pharmacyNetwork: {
+              totalRegistered: 12,
+              verified: 8,
+              pendingVerification: 3,
+              rejected: 1,
+              suspended: 0,
+              active: 11,
+              newRegistrationsInPeriod: 4,
+            },
+            medicineAvailability: {
+              totalCanonicalMedicines: 50,
+              activeCanonicalMedicines: 48,
+              availableMedicines: 40,
+              lowStockMedicines: 5,
+              outOfStockMedicines: 3,
+              coveragePercent: 83.3,
+            },
+            patientDemand: {
+              privacyThreshold: 5,
+              isVolumeSuppressed: true,
+              totalSearchVolume: null,
+              unmetDemandSignals: null,
+              unmetDemandRatePercent: null,
+              suppressedTrendBuckets: 2,
+              trends: [],
+              popularCategories: [],
+              regionalDemand: [],
+            },
+            collaboration: {
+              totalRequests: 6,
+              pendingRequests: 2,
+              completedTransfers: 3,
+              rejectedOrCancelled: 1,
+              completionRatePercent: 50,
+            },
+            regionalInsights: [
+              {
+                city: "Bhopal",
+                pharmacyCount: 12,
+                verifiedPharmacyCount: 8,
+                availableMedicinesCount: 40,
+                demandSignals: null,
+                unmetSignals: null,
+                supplyDemandGapPercent: null,
+              },
+            ],
+            generatedAt: "2026-11-29T11:30:00Z",
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const analytics = await getAdminPlatformAnalytics(ADMIN_SESSION, {
+      period: "30d",
+      city: "Bhopal",
+    });
+
+    assert.equal(sentAuth, "Bearer admin-jwt-123");
+    assert.ok(sentUrl.includes("/api/v1/admin/analytics?"));
+    assert.ok(sentUrl.includes("period=30d"));
+    assert.ok(sentUrl.includes("city=Bhopal"));
+    assert.equal(analytics.patientDemand.isVolumeSuppressed, true);
+    assert.equal(analytics.patientDemand.totalSearchVolume, null);
+    assert.equal(analytics.regionalInsights[0]?.demandSignals, null);
   } finally {
     globalThis.fetch = originalFetch;
     if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;

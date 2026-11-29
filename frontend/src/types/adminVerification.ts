@@ -127,3 +127,71 @@ export interface AdminMedicinePayload {
   brandAliases: Array<{ brandName: string; manufacturer?: string }>;
   reason?: string;
 }
+
+export type AdminAnalyticsPeriod = "7d" | "30d" | "90d" | "custom";
+
+export interface AdminPlatformAnalyticsData {
+  filters: {
+    from: string;
+    to: string;
+    period: AdminAnalyticsPeriod;
+    city: string | null;
+  };
+  pharmacyNetwork: {
+    totalRegistered: number;
+    verified: number;
+    pendingVerification: number;
+    rejected: number;
+    suspended: number;
+    active: number;
+    newRegistrationsInPeriod: number;
+  };
+  medicineAvailability: {
+    totalCanonicalMedicines: number;
+    activeCanonicalMedicines: number;
+    availableMedicines: number;
+    lowStockMedicines: number;
+    outOfStockMedicines: number;
+    coveragePercent: number | null;
+  };
+  patientDemand: {
+    privacyThreshold: number;
+    isVolumeSuppressed: boolean;
+    totalSearchVolume: number | null;
+    unmetDemandSignals: number | null;
+    unmetDemandRatePercent: number | null;
+    suppressedTrendBuckets: number;
+    trends: Array<{
+      date: string;
+      searchVolume: number;
+      unmetSignals: number | null;
+    }>;
+    popularCategories: Array<{
+      category: string;
+      searchVolume: number;
+    }>;
+    regionalDemand: Array<{
+      city: string;
+      searchVolume: number;
+      unmetSignals: number | null;
+    }>;
+  };
+  collaboration: {
+    totalRequests: number;
+    pendingRequests: number;
+    completedTransfers: number;
+    rejectedOrCancelled: number;
+    completionRatePercent: number | null;
+  };
+  regionalInsights: Array<{
+    city: string;
+    pharmacyCount: number;
+    verifiedPharmacyCount: number;
+    availableMedicinesCount: number;
+    demandSignals: number | null;
+    unmetSignals: number | null;
+    supplyDemandGapPercent: number | null;
+  }>;
+  generatedAt: string;
+  cacheHit?: boolean;
+}

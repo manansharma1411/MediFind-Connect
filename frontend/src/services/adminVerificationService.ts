@@ -13,10 +13,12 @@ import {
 import type { ApiError, ApiResponse } from "../types/api.ts";
 import type { PharmacySession } from "../types/pharmacy.ts";
 import type {
+  AdminAnalyticsPeriod,
   AdminDosageForm,
   AdminMedicinePayload,
   AdminMedicineRecord,
   AdminPharmacyVerificationRecord,
+  AdminPlatformAnalyticsData,
   AdminUserRecord,
   AdminVerificationListResponse,
   AdminVerificationStatus,
@@ -177,6 +179,53 @@ export interface AdminUsersQuery {
   sortOrder?: "asc" | "desc";
   page?: number;
   limit?: number;
+}
+
+export interface AdminAnalyticsQuery {
+  period?: AdminAnalyticsPeriod;
+  from?: string;
+  to?: string;
+  city?: string;
+}
+
+export async function getAdminPlatformAnalytics(
+  session: PharmacySession | null,
+  params: AdminAnalyticsQuery = {},
+  signal?: AbortSignal
+): Promise<AdminPlatformAnalyticsData> {
+  const validSession = assertAdminSession(session);
+
+  const qs = new URLSearchParams();
+  if (params.period) qs.set("period", params.period);
+  if (params.from?.trim()) qs.set("from", params.from.trim());
+  if (params.to?.trim()) qs.set("to", params.to.trim());
+  if (params.city?.trim()) qs.set("city", params.city.trim());
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+
+  const res = await apiClient.get<ApiResponse<AdminPlatformAnalyticsData>>(
+    `/api/v1/admin/analytics${suffix}`,
+    { headers: authHeaders(validSession), signal }
+  );
+
+  const d = res.data;
+  return {
+    ...d,
+    patientDemand: {
+      ...d.patientDemand,
+      trends: Array.isArray(d.patientDemand?.trends)
+        ? d.patientDemand.trends
+        : [],
+      popularCategories: Array.isArray(d.patientDemand?.popularCategories)
+        ? d.patientDemand.popularCategories
+        : [],
+      regionalDemand: Array.isArray(d.patientDemand?.regionalDemand)
+        ? d.patientDemand.regionalDemand
+        : [],
+    },
+    regionalInsights: Array.isArray(d.regionalInsights)
+      ? d.regionalInsights
+      : [],
+  };
 }
 
 export interface AdminMedicinesQuery {
