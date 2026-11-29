@@ -6,6 +6,7 @@ import {
   mapAdminMedicineRecord,
   mapAdminPharmacyRecord,
   normalizeVerificationStatus,
+  sanitizeAuditLogMetadata,
   type BackendAdminHistoryEvent,
   type BackendAdminMedicineRecord,
   type BackendAdminPharmacyRecord,
@@ -14,6 +15,7 @@ import type { ApiError, ApiResponse } from "../types/api.ts";
 import type { PharmacySession } from "../types/pharmacy.ts";
 import type {
   AdminAnalyticsPeriod,
+  AdminAuditLogRecord,
   AdminDosageForm,
   AdminMedicinePayload,
   AdminMedicineRecord,
@@ -22,6 +24,8 @@ import type {
   AdminUserRecord,
   AdminVerificationListResponse,
   AdminVerificationStatus,
+  AuditActionType,
+  AuditTargetEntityType,
   PlatformUserRole,
   AdminUserAccountStatus,
 } from "../types/adminVerification.ts";
@@ -179,6 +183,78 @@ export interface AdminUsersQuery {
   sortOrder?: "asc" | "desc";
   page?: number;
   limit?: number;
+}
+
+export interface AdminAuditLogsQuery {
+  search?: string;
+  action?: AuditActionType | "ALL";
+  targetType?: AuditTargetEntityType | "ALL";
+  from?: string;
+  to?: string;
+  sortOrder?: "asc" | "desc";
+  page?: number;
+  limit?: number;
+}
+
+export async function listAdminAuditLogs(
+  session: PharmacySession | null,
+  params: AdminAuditLogsQuery = {},
+  signal?: AbortSignal
+): Promise<{
+  items: AdminAuditLogRecord[];
+  pagination: PaginationMeta;
+}> {
+  const validSession = assertAdminSession(session);
+
+  const qs = new URLSearchParams();
+  if (params.search?.trim()) qs.set("search", params.search.trim());
+  if (params.action) qs.set("action", params.action);
+  if (params.targetType) qs.set("targetType", params.targetType);
+  if (params.from?.trim()) qs.set("from", params.from.trim());
+  if (params.to?.trim()) qs.set("to", params.to.trim());
+  if (params.sortOrder) qs.set("sortOrder", params.sortOrder);
+  qs.set("page", String(params.page ?? 1));
+  qs.set("limit", String(params.limit ?? 20));
+
+  const res = await apiClient.get<
+    ApiResponse<{
+      items?: AdminAuditLogRecord[] | null;
+      pagination?: {
+        page?: number;
+        limit?: number;
+        total?: number;
+        totalPages?: number;
+      } | null;
+    }>
+  >(`/api/v1/admin/audit-logs?${qs.toString()}`, {
+    headers: authHeaders(validSession),
+    signal,
+  });
+
+  const rawItems = Array.isArray(res.data?.items) ? res.data.items : [];
+  const rawPag = res.data?.pagination;
+
+  return {
+    items: rawItems.map((item) => ({
+      id: String(item.id),
+      actorId: String(item.actorId ?? ""),
+      actorEmail: item.actorEmail ?? null,
+      actorName: item.actorName ?? null,
+      action: item.action ?? "UPDATE",
+      targetEntityType: item.targetEntityType ?? "PHARMACY",
+      targetEntityId: String(item.targetEntityId ?? ""),
+      targetLabel: item.targetLabel ?? null,
+      reason: item.reason ?? null,
+      createdAt: item.createdAt ?? "",
+      metadata: sanitizeAuditLogMetadata(item.metadata),
+    })),
+    pagination: {
+      page: rawPag?.page ?? params.page ?? 1,
+      pageSize: rawPag?.limit ?? params.limit ?? 20,
+      total: rawPag?.total ?? rawItems.length,
+      totalPages: rawPag?.totalPages ?? (rawItems.length > 0 ? 1 : 0),
+    },
+  };
 }
 
 export interface AdminAnalyticsQuery {
