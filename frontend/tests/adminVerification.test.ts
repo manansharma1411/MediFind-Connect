@@ -18,6 +18,7 @@ import {
   createAdminMedicine,
   getAdminPharmacyVerificationDetails,
   getAdminPlatformAnalytics,
+  getAdminPlatformSettings,
   listAdminAuditLogs,
   listAdminMedicines,
   listAdminPharmacies,
@@ -26,6 +27,7 @@ import {
   loginAdmin,
   submitPharmacyVerificationDecision,
   updateAdminMedicine,
+  updateAdminPlatformSettings,
 } from "../src/services/adminVerificationService.ts";
 import type { PharmacySession } from "../src/types/pharmacy.ts";
 import type { AdminPharmacyVerificationRecord } from "../src/types/adminVerification.ts";
@@ -864,6 +866,120 @@ test("listAdminAuditLogs calls GET /api/v1/admin/audit-logs, sanitizes metadata,
     assert.ok(sentUrl.includes("targetType=PHARMACY"));
     assert.equal(res.items.length, 1);
     assert.deepEqual(res.items[0]?.metadata, { previousStatus: "PENDING" });
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
+    else process.env.NEXT_PUBLIC_API_BASE_URL = prevApi;
+  }
+});
+
+test("admin settings (GET/PATCH /api/v1/admin/settings) loads, updates, and propagates 403/500", async () => {
+  await assert.rejects(
+    () => getAdminPlatformSettings(null),
+    (err: { status?: number }) => err.status === 401
+  );
+  await assert.rejects(
+    () => getAdminPlatformSettings(OWNER_SESSION),
+    (err: { status?: number }) => err.status === 403
+  );
+
+  const originalFetch = globalThis.fetch;
+  const prevApi = process.env.NEXT_PUBLIC_API_BASE_URL;
+  process.env.NEXT_PUBLIC_API_BASE_URL = "https://backend.example.test";
+
+  const sampleSettings = {
+    pharmacyVerification: {
+      requireManualVerification: true,
+      allowPendingPharmacyCollaboration: false,
+    },
+    platformOperations: {
+      maintenanceMode: false,
+      maintenanceMessage: null,
+      platformStatus: "OPERATIONAL",
+    },
+    notifications: {
+      adminAlertsEnabled: true,
+      newPharmacyRegistrationAlert: true,
+      shortageAlertThresholdLevel: "MEDIUM_AND_HIGH",
+    },
+    sessionAndAccess: {
+      adminSessionTimeoutMinutes: 60,
+      enforceStrictAdminRbac: true,
+      requireAuditReasonOnSensitiveActions: true,
+    },
+    updatedAt: "2026-11-29T12:00:00Z",
+    updatedBy: "admin-1",
+  };
+
+  try {
+    let sentMethod: string | undefined;
+    let sentAuth: string | null = null;
+
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      sentMethod = init?.method;
+      sentAuth = new Headers(init?.headers).get("Authorization");
+
+      if (url === "https://backend.example.test/api/v1/admin/settings" && sentMethod === "GET") {
+        return new Response(
+          JSON.stringify({ success: true, data: { settings: sampleSettings } }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      if (url === "https://backend.example.test/api/v1/admin/settings" && sentMethod === "PATCH") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              settings: {
+                ...sampleSettings,
+                sessionAndAccess: {
+                  ...sampleSettings.sessionAndAccess,
+                  adminSessionTimeoutMinutes: 120,
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      return new Response(null, { status: 404 });
+    };
+
+    const loaded = await getAdminPlatformSettings(ADMIN_SESSION);
+    assert.equal(sentAuth, "Bearer admin-jwt-123");
+    assert.equal(loaded.sessionAndAccess.enforceStrictAdminRbac, true);
+    assert.equal(loaded.sessionAndAccess.adminSessionTimeoutMinutes, 60);
+
+    const updated = await updateAdminPlatformSettings(ADMIN_SESSION, {
+      sessionAndAccess: { adminSessionTimeoutMinutes: 120 },
+      reason: "Extend admin timeout",
+    });
+    assert.equal(updated.sessionAndAccess.adminSessionTimeoutMinutes, 120);
+
+    // 403 security policy violation propagates cleanly
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          success: false,
+          error: {
+            code: "SECURITY_POLICY_VIOLATION",
+            message: "Mandatory strict administrator RBAC cannot be disabled.",
+          },
+        }),
+        { status: 403, headers: { "content-type": "application/json" } }
+      );
+
+    await assert.rejects(
+      () =>
+        updateAdminPlatformSettings(ADMIN_SESSION, {
+          sessionAndAccess: { adminSessionTimeoutMinutes: 60 },
+        }),
+      (err: { status?: number; code?: string }) =>
+        err.status === 403 && err.code === "SECURITY_POLICY_VIOLATION"
+    );
   } finally {
     globalThis.fetch = originalFetch;
     if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
@@ -1726,6 +1842,120 @@ test("listAdminAuditLogs calls GET /api/v1/admin/audit-logs, sanitizes metadata,
     assert.ok(sentUrl.includes("targetType=PHARMACY"));
     assert.equal(res.items.length, 1);
     assert.deepEqual(res.items[0]?.metadata, { previousStatus: "PENDING" });
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
+    else process.env.NEXT_PUBLIC_API_BASE_URL = prevApi;
+  }
+});
+
+test("admin settings (GET/PATCH /api/v1/admin/settings) loads, updates, and propagates 403/500", async () => {
+  await assert.rejects(
+    () => getAdminPlatformSettings(null),
+    (err: { status?: number }) => err.status === 401
+  );
+  await assert.rejects(
+    () => getAdminPlatformSettings(OWNER_SESSION),
+    (err: { status?: number }) => err.status === 403
+  );
+
+  const originalFetch = globalThis.fetch;
+  const prevApi = process.env.NEXT_PUBLIC_API_BASE_URL;
+  process.env.NEXT_PUBLIC_API_BASE_URL = "https://backend.example.test";
+
+  const sampleSettings = {
+    pharmacyVerification: {
+      requireManualVerification: true,
+      allowPendingPharmacyCollaboration: false,
+    },
+    platformOperations: {
+      maintenanceMode: false,
+      maintenanceMessage: null,
+      platformStatus: "OPERATIONAL",
+    },
+    notifications: {
+      adminAlertsEnabled: true,
+      newPharmacyRegistrationAlert: true,
+      shortageAlertThresholdLevel: "MEDIUM_AND_HIGH",
+    },
+    sessionAndAccess: {
+      adminSessionTimeoutMinutes: 60,
+      enforceStrictAdminRbac: true,
+      requireAuditReasonOnSensitiveActions: true,
+    },
+    updatedAt: "2026-11-29T12:00:00Z",
+    updatedBy: "admin-1",
+  };
+
+  try {
+    let sentMethod: string | undefined;
+    let sentAuth: string | null = null;
+
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      sentMethod = init?.method;
+      sentAuth = new Headers(init?.headers).get("Authorization");
+
+      if (url === "https://backend.example.test/api/v1/admin/settings" && sentMethod === "GET") {
+        return new Response(
+          JSON.stringify({ success: true, data: { settings: sampleSettings } }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      if (url === "https://backend.example.test/api/v1/admin/settings" && sentMethod === "PATCH") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              settings: {
+                ...sampleSettings,
+                sessionAndAccess: {
+                  ...sampleSettings.sessionAndAccess,
+                  adminSessionTimeoutMinutes: 120,
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      return new Response(null, { status: 404 });
+    };
+
+    const loaded = await getAdminPlatformSettings(ADMIN_SESSION);
+    assert.equal(sentAuth, "Bearer admin-jwt-123");
+    assert.equal(loaded.sessionAndAccess.enforceStrictAdminRbac, true);
+    assert.equal(loaded.sessionAndAccess.adminSessionTimeoutMinutes, 60);
+
+    const updated = await updateAdminPlatformSettings(ADMIN_SESSION, {
+      sessionAndAccess: { adminSessionTimeoutMinutes: 120 },
+      reason: "Extend admin timeout",
+    });
+    assert.equal(updated.sessionAndAccess.adminSessionTimeoutMinutes, 120);
+
+    // 403 security policy violation propagates cleanly
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          success: false,
+          error: {
+            code: "SECURITY_POLICY_VIOLATION",
+            message: "Mandatory strict administrator RBAC cannot be disabled.",
+          },
+        }),
+        { status: 403, headers: { "content-type": "application/json" } }
+      );
+
+    await assert.rejects(
+      () =>
+        updateAdminPlatformSettings(ADMIN_SESSION, {
+          sessionAndAccess: { adminSessionTimeoutMinutes: 60 },
+        }),
+      (err: { status?: number; code?: string }) =>
+        err.status === 403 && err.code === "SECURITY_POLICY_VIOLATION"
+    );
   } finally {
     globalThis.fetch = originalFetch;
     if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;

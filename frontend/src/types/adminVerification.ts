@@ -222,3 +222,54 @@ export interface AdminAuditLogRecord {
   createdAt: string;
   metadata: Record<string, unknown>;
 }
+
+export type PlatformStatusValue = "OPERATIONAL" | "DEGRADED" | "MAINTENANCE";
+export type ShortageAlertThresholdLevel =
+  | "HIGH_ONLY"
+  | "MEDIUM_AND_HIGH"
+  | "ALL";
+
+export interface AdminPlatformSettings {
+  pharmacyVerification: {
+    requireManualVerification: boolean;
+    allowPendingPharmacyCollaboration: boolean;
+  };
+  platformOperations: {
+    maintenanceMode: boolean;
+    maintenanceMessage: string | null;
+    platformStatus: PlatformStatusValue;
+  };
+  notifications: {
+    adminAlertsEnabled: boolean;
+    newPharmacyRegistrationAlert: boolean;
+    shortageAlertThresholdLevel: ShortageAlertThresholdLevel;
+  };
+  sessionAndAccess: {
+    adminSessionTimeoutMinutes: number;
+    enforceStrictAdminRbac: boolean;
+    requireAuditReasonOnSensitiveActions: boolean;
+  };
+  updatedAt: string;
+  updatedBy: string | null;
+}
+
+export interface UpdateAdminSettingsPayload {
+  pharmacyVerification?: {
+    requireManualVerification?: boolean;
+    allowPendingPharmacyCollaboration?: boolean;
+  };
+  platformOperations?: {
+    maintenanceMode?: boolean;
+    maintenanceMessage?: string | null;
+    platformStatus?: PlatformStatusValue;
+  };
+  notifications?: {
+    adminAlertsEnabled?: boolean;
+    newPharmacyRegistrationAlert?: boolean;
+    shortageAlertThresholdLevel?: ShortageAlertThresholdLevel;
+  };
+  sessionAndAccess?: {
+    adminSessionTimeoutMinutes?: number;
+  };
+  reason?: string;
+}
