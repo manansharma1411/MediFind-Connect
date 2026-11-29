@@ -1,7 +1,7 @@
 import { getServiceSupabaseClient } from '../config/supabase.js';
 import { AppError } from '../types/index.js';
 
-export type AuditTargetEntityType = 'PHARMACY' | 'USER' | 'MEDICINE';
+export type AuditTargetEntityType = 'PHARMACY' | 'USER' | 'MEDICINE' | 'SETTINGS';
 
 export type AuditActionType =
   | 'APPROVE'

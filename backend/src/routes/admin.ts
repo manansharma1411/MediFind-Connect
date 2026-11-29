@@ -20,6 +20,10 @@ import {
   createAdminAuditController,
 } from '../controllers/adminAuditController.js';
 import {
+  adminSettingsController,
+  createAdminSettingsController,
+} from '../controllers/adminSettingsController.js';
+import {
   AdminRoleChecker,
   createRequireAdmin,
   requireAdmin,
@@ -30,6 +34,7 @@ import { AdminUserService } from '../services/adminUserService.js';
 import { AdminMedicineService } from '../services/adminMedicineService.js';
 import { AdminAnalyticsService } from '../services/adminAnalyticsService.js';
 import { AdminAuditService } from '../services/adminAuditService.js';
+import { AdminSettingsService } from '../services/adminSettingsService.js';
 
 export function createAdminRouter(options?: {
   verificationService?: AdminVerificationService;
@@ -37,6 +42,7 @@ export function createAdminRouter(options?: {
   medicineService?: AdminMedicineService;
   analyticsService?: AdminAnalyticsService;
   auditService?: AdminAuditService;
+  settingsService?: AdminSettingsService;
   tokenVerifier?: TokenVerifier;
   adminRoleChecker?: AdminRoleChecker;
 }): Router {
@@ -56,6 +62,9 @@ export function createAdminRouter(options?: {
   const auditCtrl = options?.auditService
     ? createAdminAuditController(options.auditService)
     : adminAuditController;
+  const settingsCtrl = options?.settingsService
+    ? createAdminSettingsController(options.settingsService)
+    : adminSettingsController;
   const adminGuard =
     options?.tokenVerifier || options?.adminRoleChecker
       ? createRequireAdmin(options.tokenVerifier, options.adminRoleChecker)
@@ -90,6 +99,10 @@ export function createAdminRouter(options?: {
 
   // Immutable Audit Logs (strictly admin-only, read-only)
   router.get('/audit-logs', auditCtrl.listAuditLogs);
+
+  // Platform Settings (strictly admin-only, whitelisted & audited)
+  router.get('/settings', settingsCtrl.getSettings);
+  router.patch('/settings', settingsCtrl.updateSettings);
 
   return router;
 }

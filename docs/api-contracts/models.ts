@@ -721,7 +721,7 @@ export type AdminAuditActionType =
   | 'UPDATE'
   | 'DEACTIVATE';
 
-export type AdminAuditTargetEntityType = 'PHARMACY' | 'USER' | 'MEDICINE';
+export type AdminAuditTargetEntityType = 'PHARMACY' | 'USER' | 'MEDICINE' | 'SETTINGS';
 
 export interface AdminAuditLogEntry {
   id: string;
@@ -745,4 +745,36 @@ export interface AdminAuditLogsListResponse {
     total: number;
     totalPages: number;
   };
+}
+
+// ============================================================================
+// Super Admin Platform Settings Contracts
+// ============================================================================
+
+export interface AdminPlatformSettings {
+  pharmacyVerification: {
+    requireManualVerification: boolean;
+    allowPendingPharmacyCollaboration: boolean;
+  };
+  platformOperations: {
+    maintenanceMode: boolean;
+    maintenanceMessage: string | null;
+    platformStatus: 'OPERATIONAL' | 'DEGRADED' | 'MAINTENANCE';
+  };
+  notifications: {
+    adminAlertsEnabled: boolean;
+    newPharmacyRegistrationAlert: boolean;
+    shortageAlertThresholdLevel: 'HIGH_ONLY' | 'MEDIUM_AND_HIGH' | 'ALL';
+  };
+  sessionAndAccess: {
+    adminSessionTimeoutMinutes: number;
+    enforceStrictAdminRbac: boolean;
+    requireAuditReasonOnSensitiveActions: boolean;
+  };
+  updatedAt: string;
+  updatedBy: string | null;
+}
+
+export interface AdminSettingsResponse {
+  settings: AdminPlatformSettings;
 }
