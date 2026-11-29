@@ -1032,6 +1032,44 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/v1/admin/analytics:
+    get:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] Retrieve k-anonymous platform-wide analytics across pharmacy network, medicine availability, patient demand, collaboration, and regional insights'
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: period
+          in: query
+          schema:
+            type: string
+            enum: [7d, 30d, 90d, custom]
+            default: 30d
+        - name: city
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Aggregated platform analytics with Phase 8 k-anonymity suppression
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
 components:
   securitySchemes:
     BearerAuth:

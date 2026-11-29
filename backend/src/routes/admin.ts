@@ -12,6 +12,10 @@ import {
   createAdminMedicineController,
 } from '../controllers/adminMedicineController.js';
 import {
+  adminAnalyticsController,
+  createAdminAnalyticsController,
+} from '../controllers/adminAnalyticsController.js';
+import {
   AdminRoleChecker,
   createRequireAdmin,
   requireAdmin,
@@ -20,11 +24,13 @@ import {
 import { AdminVerificationService } from '../services/adminVerificationService.js';
 import { AdminUserService } from '../services/adminUserService.js';
 import { AdminMedicineService } from '../services/adminMedicineService.js';
+import { AdminAnalyticsService } from '../services/adminAnalyticsService.js';
 
 export function createAdminRouter(options?: {
   verificationService?: AdminVerificationService;
   userService?: AdminUserService;
   medicineService?: AdminMedicineService;
+  analyticsService?: AdminAnalyticsService;
   tokenVerifier?: TokenVerifier;
   adminRoleChecker?: AdminRoleChecker;
 }): Router {
@@ -38,6 +44,9 @@ export function createAdminRouter(options?: {
   const medicineCtrl = options?.medicineService
     ? createAdminMedicineController(options.medicineService)
     : adminMedicineController;
+  const analyticsCtrl = options?.analyticsService
+    ? createAdminAnalyticsController(options.analyticsService)
+    : adminAnalyticsController;
   const adminGuard =
     options?.tokenVerifier || options?.adminRoleChecker
       ? createRequireAdmin(options.tokenVerifier, options.adminRoleChecker)
@@ -66,6 +75,9 @@ export function createAdminRouter(options?: {
   router.post('/medicines', medicineCtrl.createMedicine);
   router.patch('/medicines/:id', medicineCtrl.updateMedicine);
   router.patch('/medicines/:id/status', medicineCtrl.updateMedicineStatus);
+
+  // Platform Analytics (strictly admin-only, k-anonymous & aggregated)
+  router.get('/analytics', analyticsCtrl.getPlatformAnalytics);
 
   return router;
 }
