@@ -10,9 +10,12 @@ export interface AdminBrandAliasRecord {
 
 export interface AdminMedicineRecord {
   id: string;
+  name: string;
   canonicalName: string;
   displayName: string;
   genericName: string;
+  brand: string | null;
+  category: string | null;
   therapeuticClass: string | null;
   dosageForm: DosageForm;
   strength: string;
@@ -93,12 +96,17 @@ function mapMedicineRow(
     manufacturer: String(b.manufacturer),
   }));
 
+  const therapeuticClass = row.therapeutic_class ? String(row.therapeutic_class) : null;
+
   return {
     id,
+    name: displayName,
     canonicalName: displayName,
     displayName,
     genericName: String(row.generic_name),
-    therapeuticClass: row.therapeutic_class ? String(row.therapeutic_class) : null,
+    brand: brands[0]?.brandName ?? null,
+    category: therapeuticClass,
+    therapeuticClass,
     dosageForm: String(row.dosage_form) as DosageForm,
     strength: String(row.strength),
     packSize: String(row.pack_size),

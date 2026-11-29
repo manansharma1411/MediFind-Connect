@@ -42,9 +42,12 @@ class InMemoryMasterMedicineStore implements IAdminMedicineRepository, IMedicine
     this.medicines = [
       {
         id: MED_PARACETAMOL_ID,
+        name: 'Paracetamol 500mg Tablet',
         canonicalName: 'Paracetamol 500mg Tablet',
         displayName: 'Paracetamol 500mg Tablet',
         genericName: 'Paracetamol',
+        brand: 'Dolo 500',
+        category: 'Analgesic & Antipyretic',
         therapeuticClass: 'Analgesic & Antipyretic',
         dosageForm: 'Tablet',
         strength: '500mg',
@@ -84,9 +87,12 @@ class InMemoryMasterMedicineStore implements IAdminMedicineRepository, IMedicine
       },
       {
         id: MED_AMOXICILLIN_ID,
+        name: 'Amoxicillin 500mg Capsule',
         canonicalName: 'Amoxicillin 500mg Capsule',
         displayName: 'Amoxicillin 500mg Capsule',
         genericName: 'Amoxicillin',
+        brand: 'Mox 500',
+        category: 'Antibiotic',
         therapeuticClass: 'Antibiotic',
         dosageForm: 'Capsule',
         strength: '500mg',
@@ -116,8 +122,13 @@ class InMemoryMasterMedicineStore implements IAdminMedicineRepository, IMedicine
       },
       {
         id: MED_INACTIVE_ID,
+        name: 'Ranitidine 150mg Tablet',
         canonicalName: 'Ranitidine 150mg Tablet',
         displayName: 'Ranitidine 150mg Tablet',
+        genericName: 'Ranitidine',
+        brand: 'Zinetac 150',
+        category: 'H2 Blocker',
+        therapeuticClass: 'H2 Blocker',
         genericName: 'Ranitidine',
         therapeuticClass: 'H2 Blocker',
         dosageForm: 'Tablet',
@@ -179,9 +190,12 @@ class InMemoryMasterMedicineStore implements IAdminMedicineRepository, IMedicine
 
     const record: AdminMedicineRecord = {
       id,
+      name: input.displayName,
       canonicalName: input.displayName,
       displayName: input.displayName,
       genericName: input.genericName,
+      brand: brands[0]?.brandName ?? null,
+      category: input.therapeuticClass,
       therapeuticClass: input.therapeuticClass,
       dosageForm: input.dosageForm,
       strength: input.strength,
@@ -238,16 +252,20 @@ class InMemoryMasterMedicineStore implements IAdminMedicineRepository, IMedicine
         : 'UPDATE';
 
     const nextDisplay = input.displayName ?? existing.displayName;
+    const nextClass = input.clearTherapeuticClass
+      ? null
+      : input.therapeuticClass !== undefined
+      ? input.therapeuticClass
+      : existing.therapeuticClass;
     const updated: AdminMedicineRecord = {
       ...existing,
+      name: nextDisplay,
       genericName: input.genericName ?? existing.genericName,
       displayName: nextDisplay,
       canonicalName: nextDisplay,
-      therapeuticClass: input.clearTherapeuticClass
-        ? null
-        : input.therapeuticClass !== undefined
-        ? input.therapeuticClass
-        : existing.therapeuticClass,
+      brand: nextBrands[0]?.brandName ?? null,
+      category: nextClass,
+      therapeuticClass: nextClass,
       dosageForm: input.dosageForm ?? existing.dosageForm,
       strength: input.strength ?? existing.strength,
       packSize: input.packSize ?? existing.packSize,
