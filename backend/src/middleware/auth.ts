@@ -39,6 +39,15 @@ export const verifySupabaseToken: TokenVerifier = async (token: string) => {
     return null;
   }
 
+  // Reject suspended / banned accounts even if an existing JWT hasn't expired yet
+  const bannedUntil = (data.user as { banned_until?: string | null }).banned_until;
+  if (bannedUntil) {
+    const untilMs = Date.parse(bannedUntil);
+    if (Number.isFinite(untilMs) && untilMs > Date.now()) {
+      return null;
+    }
+  }
+
   return {
     id: data.user.id,
     email: data.user.email ?? null,

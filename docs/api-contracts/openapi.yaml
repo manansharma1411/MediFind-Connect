@@ -834,6 +834,77 @@ paths:
         '403':
           description: Non-admin or self-approval attempt blocked
 
+  /api/v1/admin/users:
+    get:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] List platform users with search, role/status filtering, sorting, and pagination (admin only)'
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Paginated list of users (zero passwords, hashes, or tokens)
+        '403':
+          description: Administrator privileges required
+
+  /api/v1/admin/users/{id}:
+    get:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] Retrieve user profile, role, status, associated pharmacy, and audit activity (admin only)'
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: User details and immutable audit history
+
+  /api/v1/admin/users/{id}/status:
+    patch:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] Suspend or reactivate a user account with mandatory reason and last-admin protection'
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: User account status updated and logged to admin_user_events
+        '409':
+          description: Cannot suspend the last active platform administrator
+
+  /api/v1/admin/users/{id}/role:
+    patch:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] Assign or revoke platform administrator role with mandatory reason and last-admin protection'
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: User role updated in Supabase app_metadata and platform_administrators, and logged to admin_user_events
+        '409':
+          description: Cannot demote the last active platform administrator
+
 components:
   securitySchemes:
     BearerAuth:
