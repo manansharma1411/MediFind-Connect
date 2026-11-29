@@ -254,15 +254,6 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-    put:
-      tags:
-        - Pharmacy Management (Operational)
-      summary: '[OPERATIONAL] Update permitted pharmacy profile fields'
-      security:
-        - BearerAuth: []
-      responses:
-        '200':
-          description: Profile updated
 
   /api/v1/pharmacies/me/operating-hours:
     get:
@@ -954,23 +945,6 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-    post:
-      tags:
-        - Pharmacy Management (Operational)
-      summary: '[OPERATIONAL] Create a new canonical medicine and optional brand aliases atomically'
-      security:
-        - BearerAuth: []
-      responses:
-        '201':
-          description: Canonical medicine created and logged to admin_medicine_events
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '409':
-          description: Duplicate canonical formulation or duplicate brand alias
 
   /api/v1/admin/medicines/{id}:
     get:
@@ -1091,7 +1065,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [ALL, PHARMACY, USER, MEDICINE]
+            enum: [ALL, PHARMACY, USER, MEDICINE, SETTINGS]
         - name: adminId
           in: query
           schema:
@@ -1126,6 +1100,36 @@ paths:
       responses:
         '200':
           description: Paginated immutable administrative audit logs
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/admin/settings:
+    get:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] Retrieve persisted platform settings (pharmacy verification, operations, notifications, session & access policy)'
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Current persisted platform settings (no secrets exposed)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    patch:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] Validate and update whitelisted platform settings atomically with audit logging'
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Settings updated and logged to admin_settings_events
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':

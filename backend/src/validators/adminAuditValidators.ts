@@ -15,7 +15,7 @@ export const AUDIT_ACTION_TYPES = [
   'DEACTIVATE',
 ] as const;
 
-export const AUDIT_TARGET_TYPES = ['ALL', 'PHARMACY', 'USER', 'MEDICINE'] as const;
+export const AUDIT_TARGET_TYPES = ['ALL', 'PHARMACY', 'USER', 'MEDICINE', 'SETTINGS'] as const;
 
 export const adminAuditLogsQuerySchema = z
   .object({
