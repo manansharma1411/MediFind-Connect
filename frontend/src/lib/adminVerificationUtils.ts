@@ -325,3 +325,36 @@ export function formatBrandAliasesInput(
     )
     .join("\n");
 }
+
+const SENSITIVE_AUDIT_KEYS = new Set([
+  "password",
+  "passwordhash",
+  "encryptedpassword",
+  "token",
+  "accesstoken",
+  "refreshtoken",
+  "jwt",
+  "apikey",
+  "servicerolekey",
+  "secret",
+]);
+
+export function sanitizeAuditLogMetadata(
+  raw: Record<string, unknown> | null | undefined
+): Record<string, unknown> {
+  if (!raw || typeof raw !== "object") return {};
+  const clean: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const norm = k.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (SENSITIVE_AUDIT_KEYS.has(norm)) continue;
+    clean[k] = v;
+  }
+  return clean;
+}
+
+export function formatUtcTimestamp(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return iso;
+  return `${new Date(ms).toISOString().replace("T", " ").slice(0, 19)} UTC`;
+}

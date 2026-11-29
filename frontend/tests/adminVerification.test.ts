@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   filterVerificationRecords,
   formatBrandAliasesInput,
+  formatUtcTimestamp,
   getAdminDataStatusBadge,
   getVerificationStatusMeta,
   isAuthorizedAdminEmail,
@@ -10,12 +11,14 @@ import {
   mapAdminPharmacyRecord,
   paginateVerificationRecords,
   parseBrandAliasesInput,
+  sanitizeAuditLogMetadata,
   validateRejectionReason,
 } from "../src/lib/adminVerificationUtils.ts";
 import {
   createAdminMedicine,
   getAdminPharmacyVerificationDetails,
   getAdminPlatformAnalytics,
+  listAdminAuditLogs,
   listAdminMedicines,
   listAdminPharmacies,
   listAdminUsers,
@@ -782,6 +785,85 @@ test("getAdminPlatformAnalytics calls GET /api/v1/admin/analytics with Bearer to
     assert.equal(analytics.patientDemand.isVolumeSuppressed, true);
     assert.equal(analytics.patientDemand.totalSearchVolume, null);
     assert.equal(analytics.regionalInsights[0]?.demandSignals, null);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
+    else process.env.NEXT_PUBLIC_API_BASE_URL = prevApi;
+  }
+});
+
+test("listAdminAuditLogs calls GET /api/v1/admin/audit-logs, sanitizes metadata, and formats UTC timestamps", async () => {
+  const sanitized = sanitizeAuditLogMetadata({
+    action: "APPROVE",
+    password: "secret",
+    accessToken: "jwt-123",
+    previousStatus: "PENDING",
+  });
+  assert.deepEqual(sanitized, { action: "APPROVE", previousStatus: "PENDING" });
+  assert.equal(
+    formatUtcTimestamp("2026-11-29T11:30:00Z"),
+    "2026-11-29 11:30:00 UTC"
+  );
+
+  await assert.rejects(
+    () => listAdminAuditLogs(null),
+    (err: { status?: number }) => err.status === 401
+  );
+  await assert.rejects(
+    () => listAdminAuditLogs(OWNER_SESSION),
+    (err: { status?: number }) => err.status === 403
+  );
+
+  const originalFetch = globalThis.fetch;
+  const prevApi = process.env.NEXT_PUBLIC_API_BASE_URL;
+  process.env.NEXT_PUBLIC_API_BASE_URL = "https://backend.example.test";
+
+  try {
+    let sentUrl = "";
+    let sentAuth: string | null = null;
+
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      sentUrl = typeof input === "string" ? input : input.toString();
+      sentAuth = new Headers(init?.headers).get("Authorization");
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            items: [
+              {
+                id: "evt-1",
+                actorId: "admin-1",
+                actorEmail: "admin676@gmail.com",
+                actorName: "Super Admin",
+                action: "REJECT",
+                targetEntityType: "PHARMACY",
+                targetEntityId: "pharm-9",
+                targetLabel: "CarePlus Pharmacy",
+                reason: "Invalid licence format",
+                createdAt: "2026-11-29T11:30:00Z",
+                metadata: { token: "should-be-stripped", previousStatus: "PENDING" },
+              },
+            ],
+            pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const res = await listAdminAuditLogs(ADMIN_SESSION, {
+      action: "REJECT",
+      targetType: "PHARMACY",
+      from: "2026-11-01",
+      to: "2026-11-29",
+    });
+
+    assert.equal(sentAuth, "Bearer admin-jwt-123");
+    assert.ok(sentUrl.includes("/api/v1/admin/audit-logs?"));
+    assert.ok(sentUrl.includes("action=REJECT"));
+    assert.ok(sentUrl.includes("targetType=PHARMACY"));
+    assert.equal(res.items.length, 1);
+    assert.deepEqual(res.items[0]?.metadata, { previousStatus: "PENDING" });
   } finally {
     globalThis.fetch = originalFetch;
     if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
@@ -1565,6 +1647,85 @@ test("getAdminPlatformAnalytics calls GET /api/v1/admin/analytics with Bearer to
     assert.equal(analytics.patientDemand.isVolumeSuppressed, true);
     assert.equal(analytics.patientDemand.totalSearchVolume, null);
     assert.equal(analytics.regionalInsights[0]?.demandSignals, null);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
+    else process.env.NEXT_PUBLIC_API_BASE_URL = prevApi;
+  }
+});
+
+test("listAdminAuditLogs calls GET /api/v1/admin/audit-logs, sanitizes metadata, and formats UTC timestamps", async () => {
+  const sanitized = sanitizeAuditLogMetadata({
+    action: "APPROVE",
+    password: "secret",
+    accessToken: "jwt-123",
+    previousStatus: "PENDING",
+  });
+  assert.deepEqual(sanitized, { action: "APPROVE", previousStatus: "PENDING" });
+  assert.equal(
+    formatUtcTimestamp("2026-11-29T11:30:00Z"),
+    "2026-11-29 11:30:00 UTC"
+  );
+
+  await assert.rejects(
+    () => listAdminAuditLogs(null),
+    (err: { status?: number }) => err.status === 401
+  );
+  await assert.rejects(
+    () => listAdminAuditLogs(OWNER_SESSION),
+    (err: { status?: number }) => err.status === 403
+  );
+
+  const originalFetch = globalThis.fetch;
+  const prevApi = process.env.NEXT_PUBLIC_API_BASE_URL;
+  process.env.NEXT_PUBLIC_API_BASE_URL = "https://backend.example.test";
+
+  try {
+    let sentUrl = "";
+    let sentAuth: string | null = null;
+
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      sentUrl = typeof input === "string" ? input : input.toString();
+      sentAuth = new Headers(init?.headers).get("Authorization");
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            items: [
+              {
+                id: "evt-1",
+                actorId: "admin-1",
+                actorEmail: "admin676@gmail.com",
+                actorName: "Super Admin",
+                action: "REJECT",
+                targetEntityType: "PHARMACY",
+                targetEntityId: "pharm-9",
+                targetLabel: "CarePlus Pharmacy",
+                reason: "Invalid licence format",
+                createdAt: "2026-11-29T11:30:00Z",
+                metadata: { token: "should-be-stripped", previousStatus: "PENDING" },
+              },
+            ],
+            pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const res = await listAdminAuditLogs(ADMIN_SESSION, {
+      action: "REJECT",
+      targetType: "PHARMACY",
+      from: "2026-11-01",
+      to: "2026-11-29",
+    });
+
+    assert.equal(sentAuth, "Bearer admin-jwt-123");
+    assert.ok(sentUrl.includes("/api/v1/admin/audit-logs?"));
+    assert.ok(sentUrl.includes("action=REJECT"));
+    assert.ok(sentUrl.includes("targetType=PHARMACY"));
+    assert.equal(res.items.length, 1);
+    assert.deepEqual(res.items[0]?.metadata, { previousStatus: "PENDING" });
   } finally {
     globalThis.fetch = originalFetch;
     if (prevApi === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;

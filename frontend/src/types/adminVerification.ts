@@ -195,3 +195,30 @@ export interface AdminPlatformAnalyticsData {
   generatedAt: string;
   cacheHit?: boolean;
 }
+
+export type AuditTargetEntityType = "PHARMACY" | "USER" | "MEDICINE";
+
+export type AuditActionType =
+  | "APPROVE"
+  | "REJECT"
+  | "SUSPEND"
+  | "REACTIVATE"
+  | "REOPEN"
+  | "ROLE_CHANGE"
+  | "CREATE"
+  | "UPDATE"
+  | "DEACTIVATE";
+
+export interface AdminAuditLogRecord {
+  id: string;
+  actorId: string;
+  actorEmail: string | null;
+  actorName: string | null;
+  action: AuditActionType | string;
+  targetEntityType: AuditTargetEntityType | string;
+  targetEntityId: string;
+  targetLabel: string | null;
+  reason: string | null;
+  createdAt: string;
+  metadata: Record<string, unknown>;
+}
