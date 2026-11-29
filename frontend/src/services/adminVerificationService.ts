@@ -3,14 +3,19 @@ import { signInWithPassword } from "./supabaseAuthClient.ts";
 import {
   isAuthorizedAdminEmail,
   isAuthorizedAdminSession,
+  mapAdminMedicineRecord,
   mapAdminPharmacyRecord,
   normalizeVerificationStatus,
   type BackendAdminHistoryEvent,
+  type BackendAdminMedicineRecord,
   type BackendAdminPharmacyRecord,
 } from "../lib/adminVerificationUtils.ts";
 import type { ApiError, ApiResponse } from "../types/api.ts";
 import type { PharmacySession } from "../types/pharmacy.ts";
 import type {
+  AdminDosageForm,
+  AdminMedicinePayload,
+  AdminMedicineRecord,
   AdminPharmacyVerificationRecord,
   AdminUserRecord,
   AdminVerificationListResponse,
@@ -172,6 +177,103 @@ export interface AdminUsersQuery {
   sortOrder?: "asc" | "desc";
   page?: number;
   limit?: number;
+}
+
+export interface AdminMedicinesQuery {
+  search?: string;
+  dosageForm?: AdminDosageForm | "ALL";
+  status?: "ALL" | "ACTIVE" | "INACTIVE";
+  sortBy?:
+    | "displayName"
+    | "canonicalName"
+    | "genericName"
+    | "dosageForm"
+    | "createdAt"
+    | "updatedAt";
+  sortOrder?: "asc" | "desc";
+  page?: number;
+  limit?: number;
+}
+
+export async function listAdminMedicines(
+  session: PharmacySession | null,
+  params: AdminMedicinesQuery = {},
+  signal?: AbortSignal
+): Promise<{
+  items: AdminMedicineRecord[];
+  pagination: PaginationMeta;
+}> {
+  const validSession = assertAdminSession(session);
+
+  const qs = new URLSearchParams();
+  if (params.search?.trim()) qs.set("search", params.search.trim());
+  if (params.dosageForm) qs.set("dosageForm", params.dosageForm);
+  if (params.status) qs.set("status", params.status);
+  if (params.sortBy) qs.set("sortBy", params.sortBy);
+  if (params.sortOrder) qs.set("sortOrder", params.sortOrder);
+  qs.set("page", String(params.page ?? 1));
+  qs.set("limit", String(params.limit ?? 20));
+
+  const res = await apiClient.get<
+    ApiResponse<{
+      items?: BackendAdminMedicineRecord[] | null;
+      pagination?: {
+        page?: number;
+        limit?: number;
+        total?: number;
+        totalPages?: number;
+      } | null;
+    }>
+  >(`/api/v1/admin/medicines?${qs.toString()}`, {
+    headers: authHeaders(validSession),
+    signal,
+  });
+
+  const rawItems = Array.isArray(res.data?.items) ? res.data.items : [];
+  const rawPag = res.data?.pagination;
+
+  return {
+    items: rawItems.map(mapAdminMedicineRecord),
+    pagination: {
+      page: rawPag?.page ?? params.page ?? 1,
+      pageSize: rawPag?.limit ?? params.limit ?? 20,
+      total: rawPag?.total ?? rawItems.length,
+      totalPages: rawPag?.totalPages ?? (rawItems.length > 0 ? 1 : 0),
+    },
+  };
+}
+
+export async function createAdminMedicine(
+  session: PharmacySession | null,
+  payload: AdminMedicinePayload,
+  signal?: AbortSignal
+): Promise<AdminMedicineRecord> {
+  const validSession = assertAdminSession(session);
+
+  const res = await apiClient.post<ApiResponse<BackendAdminMedicineRecord>>(
+    "/api/v1/admin/medicines",
+    payload,
+    { headers: authHeaders(validSession), signal }
+  );
+
+  return mapAdminMedicineRecord(res.data);
+}
+
+export async function updateAdminMedicine(
+  session: PharmacySession | null,
+  medicineId: string,
+  payload: Partial<AdminMedicinePayload>,
+  signal?: AbortSignal
+): Promise<AdminMedicineRecord> {
+  const validSession = assertAdminSession(session);
+
+  const res = await apiClient.patch<ApiResponse<BackendAdminMedicineRecord>>(
+    `/api/v1/admin/medicines/${encodeURIComponent(medicineId)}`,
+    payload,
+    { headers: authHeaders(validSession), signal }
+  );
+
+  return mapAdminMedicineRecord(res.data);
 }
 
 export async function listAdminUsers(

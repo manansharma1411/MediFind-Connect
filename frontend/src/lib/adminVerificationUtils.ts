@@ -1,6 +1,10 @@
 import type { PharmacySession } from "../types/pharmacy.ts";
 import type {
+  AdminBrandAliasRecord,
+  AdminDosageForm,
+  AdminMedicineRecord,
   AdminPharmacyVerificationRecord,
+  AdminStorageCondition,
   AdminVerificationHistoryEntry,
   AdminVerificationStatus,
 } from "../types/adminVerification.ts";
@@ -224,4 +228,100 @@ export function paginateVerificationRecords<T>(
     totalPages,
     currentPage,
   };
+}
+
+export interface BackendAdminMedicineRecord {
+  id: string;
+  canonicalName?: string | null;
+  displayName?: string | null;
+  genericName?: string | null;
+  therapeuticClass?: string | null;
+  dosageForm?: string | null;
+  strength?: string | null;
+  packSize?: string | null;
+  isPrescriptionRequired?: boolean;
+  storageCondition?: string | null;
+  isActive?: boolean;
+  brandAliases?: Array<{
+    id?: string;
+    brandName?: string;
+    manufacturer?: string;
+  }> | null;
+  brands?: Array<{
+    id?: string;
+    brandName?: string;
+    manufacturer?: string;
+  }> | null;
+  inventoryCount?: number | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export function mapAdminMedicineRecord(
+  raw: BackendAdminMedicineRecord
+): AdminMedicineRecord {
+  const aliasesRaw = Array.isArray(raw.brandAliases)
+    ? raw.brandAliases
+    : Array.isArray(raw.brands)
+    ? raw.brands
+    : [];
+
+  const brandAliases: AdminBrandAliasRecord[] = aliasesRaw
+    .filter((a) => Boolean(a?.brandName))
+    .map((a, idx) => ({
+      id: a.id ? String(a.id) : `${raw.id}-alias-${idx}`,
+      brandName: String(a.brandName),
+      manufacturer: a.manufacturer
+        ? String(a.manufacturer)
+        : "Generic / Unspecified",
+    }));
+
+  return {
+    id: String(raw.id),
+    canonicalName: raw.canonicalName ?? raw.displayName ?? "Unnamed Medicine",
+    displayName: raw.displayName ?? raw.canonicalName ?? "Unnamed Medicine",
+    genericName: raw.genericName ?? "",
+    therapeuticClass: raw.therapeuticClass ?? null,
+    dosageForm: (raw.dosageForm as AdminDosageForm) || "Tablet",
+    strength: raw.strength ?? "",
+    packSize: raw.packSize ?? "Standard Pack",
+    isPrescriptionRequired: Boolean(raw.isPrescriptionRequired),
+    storageCondition:
+      (raw.storageCondition as AdminStorageCondition) || "Ambient",
+    isActive: typeof raw.isActive === "boolean" ? raw.isActive : true,
+    brandAliases,
+    inventoryCount:
+      typeof raw.inventoryCount === "number" ? raw.inventoryCount : 0,
+    createdAt: raw.createdAt ?? "",
+    updatedAt: raw.updatedAt ?? "",
+  };
+}
+
+export function parseBrandAliasesInput(
+  rawText: string
+): Array<{ brandName: string; manufacturer: string }> {
+  return rawText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [brandPart, mfgPart] = line.split("|").map((s) => s.trim());
+      return {
+        brandName: brandPart,
+        manufacturer: mfgPart || "Generic / Unspecified",
+      };
+    })
+    .filter((entry) => entry.brandName.length > 0);
+}
+
+export function formatBrandAliasesInput(
+  aliases: AdminBrandAliasRecord[]
+): string {
+  return aliases
+    .map((a) =>
+      a.manufacturer && a.manufacturer !== "Generic / Unspecified"
+        ? `${a.brandName} | ${a.manufacturer}`
+        : a.brandName
+    )
+    .join("\n");
 }
