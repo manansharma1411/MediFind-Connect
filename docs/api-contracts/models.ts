@@ -706,3 +706,43 @@ export interface AdminPlatformAnalyticsResponse {
   generatedAt: string;
   cacheHit?: boolean;
 }
+
+// ============================================================================
+// Super Admin Audit Logs Contracts
+// ============================================================================
+
+export type AdminAuditActionType =
+  | 'APPROVE'
+  | 'REJECT'
+  | 'SUSPEND'
+  | 'REACTIVATE'
+  | 'ROLE_CHANGE'
+  | 'CREATE'
+  | 'UPDATE'
+  | 'DEACTIVATE';
+
+export type AdminAuditTargetEntityType = 'PHARMACY' | 'USER' | 'MEDICINE';
+
+export interface AdminAuditLogEntry {
+  id: string;
+  actorId: string;
+  actorEmail: string | null;
+  actorName: string | null;
+  action: AdminAuditActionType;
+  targetEntityType: AdminAuditTargetEntityType;
+  targetEntityId: string;
+  targetLabel: string | null;
+  reason: string | null;
+  createdAt: string;
+  metadata: Record<string, unknown>;
+}
+
+export interface AdminAuditLogsListResponse {
+  items: AdminAuditLogEntry[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
