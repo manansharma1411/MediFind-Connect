@@ -8,6 +8,10 @@ import {
   createAdminUserController,
 } from '../controllers/adminUserController.js';
 import {
+  adminMedicineController,
+  createAdminMedicineController,
+} from '../controllers/adminMedicineController.js';
+import {
   AdminRoleChecker,
   createRequireAdmin,
   requireAdmin,
@@ -15,10 +19,12 @@ import {
 } from '../middleware/auth.js';
 import { AdminVerificationService } from '../services/adminVerificationService.js';
 import { AdminUserService } from '../services/adminUserService.js';
+import { AdminMedicineService } from '../services/adminMedicineService.js';
 
 export function createAdminRouter(options?: {
   verificationService?: AdminVerificationService;
   userService?: AdminUserService;
+  medicineService?: AdminMedicineService;
   tokenVerifier?: TokenVerifier;
   adminRoleChecker?: AdminRoleChecker;
 }): Router {
@@ -29,6 +35,9 @@ export function createAdminRouter(options?: {
   const userCtrl = options?.userService
     ? createAdminUserController(options.userService)
     : adminUserController;
+  const medicineCtrl = options?.medicineService
+    ? createAdminMedicineController(options.medicineService)
+    : adminMedicineController;
   const adminGuard =
     options?.tokenVerifier || options?.adminRoleChecker
       ? createRequireAdmin(options.tokenVerifier, options.adminRoleChecker)
@@ -50,6 +59,13 @@ export function createAdminRouter(options?: {
   router.get('/users/:id', userCtrl.getUserDetails);
   router.patch('/users/:id/status', userCtrl.updateUserStatus);
   router.patch('/users/:id/role', userCtrl.updateUserRole);
+
+  // Master Medicine Catalog Management (strictly admin-only)
+  router.get('/medicines', medicineCtrl.listMedicines);
+  router.get('/medicines/:id', medicineCtrl.getMedicineDetails);
+  router.post('/medicines', medicineCtrl.createMedicine);
+  router.patch('/medicines/:id', medicineCtrl.updateMedicine);
+  router.patch('/medicines/:id/status', medicineCtrl.updateMedicineStatus);
 
   return router;
 }

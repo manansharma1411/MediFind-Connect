@@ -595,3 +595,44 @@ export interface SupplyDemandMatchEntry {
   generatedAt: string;
   explanation: AiExplanation;
 }
+
+// ============================================================================
+// Super Admin Master Medicine Catalog Contracts
+// ============================================================================
+
+export interface AdminBrandAlias {
+  id: string;
+  brandName: string;
+  manufacturer: string;
+}
+
+export interface AdminMedicineCatalogEntry {
+  id: string;
+  canonicalName: string;
+  displayName: string;
+  genericName: string;
+  therapeuticClass: string | null;
+  dosageForm: DosageForm;
+  strength: string;
+  packSize: string;
+  isPrescriptionRequired: boolean;
+  storageCondition: StorageCondition;
+  isActive: boolean;
+  brandAliases: AdminBrandAlias[];
+  brands: AdminBrandAlias[];
+  inventoryCount: number;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string | null;
+  updatedBy: string | null;
+}
+
+export interface AdminMedicineAuditEvent {
+  id: number;
+  medicineId: string;
+  action: 'CREATE' | 'UPDATE' | 'DEACTIVATE' | 'REACTIVATE';
+  adminUserId: string;
+  reason: string | null;
+  changes: Record<string, unknown>;
+  createdAt: string;
+}

@@ -905,6 +905,133 @@ paths:
         '409':
           description: Cannot demote the last active platform administrator
 
+  /api/v1/admin/medicines:
+    get:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] List canonical medicines in the Master Medicine Catalog (search, dosage form & active status filters, pagination)'
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: dosageForm
+          in: query
+          schema:
+            type: string
+            enum: [ALL, Tablet, Capsule, Syrup, Injection, Ointment, Inhaler, Drops, Other]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [ALL, ACTIVE, INACTIVE]
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [displayName, canonicalName, genericName, dosageForm, createdAt, updatedAt]
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Paginated canonical medicines with brand aliases and inventory reference counts
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] Create a new canonical medicine and optional brand aliases atomically'
+      security:
+        - BearerAuth: []
+      responses:
+        '201':
+          description: Canonical medicine created and logged to admin_medicine_events
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Duplicate canonical formulation or duplicate brand alias
+
+  /api/v1/admin/medicines/{id}:
+    get:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] Retrieve canonical medicine details, brand aliases, and audit history'
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Canonical medicine details and immutable audit trail
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] Update canonical medicine fields, brand aliases, or active status atomically'
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Canonical medicine updated and logged to admin_medicine_events
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Canonical formulation conflict or duplicate brand alias
+
+  /api/v1/admin/medicines/{id}/status:
+    patch:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] Deactivate or reactivate a canonical medicine without breaking pharmacy inventory references'
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Medicine active status updated and logged to admin_medicine_events
+        '404':
+          $ref: '#/components/responses/NotFound'
+
 components:
   securitySchemes:
     BearerAuth:
