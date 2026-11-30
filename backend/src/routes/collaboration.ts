@@ -37,4 +37,35 @@ export function createCollaborationRouter(options?: {
   return router;
 }
 
+/**
+ * Direct /api/v1/transfers router reusing the exact same CollaborationController
+ * and auth middleware (supports GET /api/v1/transfers?direction=incoming, etc.).
+ */
+export function createTransfersRouter(options?: {
+  service?: CollaborationService;
+  tokenVerifier?: TokenVerifier;
+}): Router {
+  const router = Router();
+  const controller = options?.service
+    ? createCollaborationController(options.service)
+    : collaborationController;
+  const auth = options?.tokenVerifier
+    ? createRequireAuth(options.tokenVerifier)
+    : requireAuth;
+
+  router.use(auth);
+
+  router.get('/', controller.listTransfers);
+  router.post('/', controller.createTransfer);
+  router.get('/:transferId', controller.getTransferDetails);
+  router.post('/:transferId/approve', controller.approveTransfer);
+  router.post('/:transferId/reject', controller.rejectTransfer);
+  router.post('/:transferId/dispatch', controller.dispatchTransfer);
+  router.post('/:transferId/receive', controller.receiveTransfer);
+  router.post('/:transferId/cancel', controller.cancelTransfer);
+
+  return router;
+}
+
+export const transfersRouter = createTransfersRouter();
 export default createCollaborationRouter();

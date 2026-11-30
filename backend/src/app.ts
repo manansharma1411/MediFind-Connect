@@ -4,7 +4,11 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import healthRoutes from './routes/health.js';
 import medicineRoutes, { createMedicineRouter } from './routes/medicines.js';
 import pharmacyRoutes, { createPharmacyRouter } from './routes/pharmacies.js';
-import collaborationRoutes, { createCollaborationRouter } from './routes/collaboration.js';
+import collaborationRoutes, {
+  createCollaborationRouter,
+  createTransfersRouter,
+  transfersRouter,
+} from './routes/collaboration.js';
 import intelligenceRoutes, { createIntelligenceRouter } from './routes/intelligence.js';
 import adminRoutes, { createAdminRouter } from './routes/admin.js';
 import { MedicineService } from './services/medicineService.js';
@@ -87,6 +91,16 @@ export function createApp(options?: {
         })
       : collaborationRoutes;
   app.use('/api/v1/collaboration', v1Collaboration);
+
+  // Mount direct /api/v1/transfers routes reusing the same collaboration controller
+  const v1Transfers =
+    options?.collaborationService || options?.tokenVerifier
+      ? createTransfersRouter({
+          service: options.collaborationService,
+          tokenVerifier: options.tokenVerifier,
+        })
+      : transfersRouter;
+  app.use('/api/v1/transfers', v1Transfers);
 
   // Mount v1 Local Demand Intelligence routes (k-anonymous & pharmacy-scoped)
   const v1Intelligence =
