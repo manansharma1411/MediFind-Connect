@@ -1,13 +1,22 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowRight, Bell, Clock, XCircle } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Bell,
+  Clock,
+  RefreshCw,
+  XCircle,
+} from "lucide-react";
 import { PharmacyPortalLayout } from "@/components/layout/PharmacyPortalLayout";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Tabs } from "@/components/ui/Tabs";
+import { SearchInput } from "@/components/ui/SearchInput";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
 import {
   EmptyState,
   ErrorState,
@@ -16,8 +25,14 @@ import {
 import { DemoNoticeBanner } from "@/components/shared/DemoNoticeBanner";
 import { usePharmacyAuth } from "@/context/PharmacyAuthContext";
 import { getPharmacyAlerts } from "@/services/pharmacyService";
-import type { PharmacyAlertItem, PharmacyAlertType } from "@/types/pharmacy";
+import { filterPharmacyAlerts } from "@/lib/pharmacyUtils";
+import type {
+  PharmacyAlertItem,
+  PharmacyAlertSummary,
+  PharmacyAlertType,
+} from "@/types/pharmacy";
 import type { ApiError } from "@/types/api";
+import { cn } from "@/lib/cn";
 
 function renderAlertBadge(type: PharmacyAlertType) {
   switch (type) {
@@ -30,6 +45,19 @@ function renderAlertBadge(type: PharmacyAlertType) {
     case "EXPIRED":
       return <Badge variant="error">Expired</Badge>;
   }
+}
+
+function renderSeverityBadge(severity?: string) {
+  if (!severity) return null;
+  return severity === "CRITICAL" ? (
+    <Badge variant="error" dot>
+      CRITICAL
+    </Badge>
+  ) : (
+    <Badge variant="warning" dot>
+      {severity}
+    </Badge>
+  );
 }
 
 function renderAlertIcon(type: PharmacyAlertType) {
@@ -47,50 +75,106 @@ function renderAlertIcon(type: PharmacyAlertType) {
 export default function PharmacyAlertsPage() {
   const { session, logout } = usePharmacyAuth();
   const [alerts, setAlerts] = useState<PharmacyAlertItem[]>([]);
+  const [summary, setSummary] = useState<PharmacyAlertSummary | null>(null);
   const [source, setSource] = useState<"live" | "preview" | "unavailable">(
     "unavailable"
   );
   const [notice, setNotice] = useState<string | undefined>();
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<"all" | PharmacyAlertType>("all");
+  const [searchQuery, setSearchQuery] = useState("");
 
-  useEffect(() => {
-    if (!session) return;
-    const controller = new AbortController();
-
-    (async () => {
+  const loadAlerts = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!session) return;
       try {
-        const res = await getPharmacyAlerts(session, controller.signal);
-        if (controller.signal.aborted) return;
+        const res = await getPharmacyAlerts(session, signal, 30);
+        if (signal?.aborted) return;
         setAlerts(res.data ?? []);
+        setSummary(res.alertSummary ?? null);
         setSource(res.source);
         setNotice(res.notice);
+        setError(null);
+        setErrorStatus(null);
       } catch (err) {
         const apiErr = err as Partial<ApiError>;
-        if (apiErr.code === "REQUEST_CANCELLED") return;
+        if (apiErr.code === "REQUEST_CANCELLED" || signal?.aborted) return;
         if (apiErr.status === 401) {
           logout();
           return;
         }
-        setError(apiErr.message || "Failed to load pharmacy alerts.");
+        setAlerts([]);
+        setSummary(null);
+        setErrorStatus(apiErr.status ?? null);
+        if (apiErr.status === 403) {
+          setError(
+            apiErr.message ||
+              "Your account lacks pharmacy access or staff membership to view alerts."
+          );
+        } else if (apiErr.status === 404) {
+          setError(
+            apiErr.message || "Pharmacy or alerts resource was not found."
+          );
+        } else {
+          setError(
+            apiErr.message ||
+              "Failed to load pharmacy alerts. Please check your connection and retry."
+          );
+        }
       } finally {
-        if (!controller.signal.aborted) {
+        if (!signal?.aborted) {
           setIsLoading(false);
+          setIsRefreshing(false);
         }
       }
-    })();
+    },
+    [session, logout]
+  );
 
+  useEffect(() => {
+    if (!session) return;
+    const controller = new AbortController();
+    void Promise.resolve().then(() => {
+      if (!controller.signal.aborted) {
+        return loadAlerts(controller.signal);
+      }
+      return undefined;
+    });
     return () => controller.abort();
-  }, [session, logout]);
+  }, [session, loadAlerts]);
+
+  const handleRetry = useCallback(() => {
+    if (!session || isRefreshing) return;
+    setIsRefreshing(true);
+    void loadAlerts();
+  }, [session, isRefreshing, loadAlerts]);
 
   const filtered = useMemo(
     () =>
-      activeTab === "all"
-        ? alerts
-        : alerts.filter((a) => a.type === activeTab),
-    [alerts, activeTab]
+      filterPharmacyAlerts(alerts, {
+        category: activeTab,
+        query: searchQuery,
+      }),
+    [alerts, activeTab, searchQuery]
   );
+
+  const counts = {
+    total: summary?.total ?? alerts.length,
+    lowStock:
+      summary?.lowStock ??
+      alerts.filter((a) => a.type === "LOW_STOCK").length,
+    outOfStock:
+      summary?.outOfStock ??
+      alerts.filter((a) => a.type === "OUT_OF_STOCK").length,
+    nearExpiry:
+      summary?.nearExpiry ??
+      alerts.filter((a) => a.type === "NEAR_EXPIRY").length,
+    expired:
+      summary?.expired ?? alerts.filter((a) => a.type === "EXPIRED").length,
+  };
 
   return (
     <PharmacyPortalLayout>
@@ -103,80 +187,165 @@ export default function PharmacyAlertsPage() {
         title="Inventory & Expiry Alerts"
         description="Actionable alerts for low stock, out-of-stock SKUs, near-expiry batches, and expired stock."
         badge={
-          alerts.length > 0 ? (
+          source === "live" ? (
+            <Badge
+              variant={counts.total > 0 ? "warning" : "success"}
+              dot
+            >
+              {counts.total > 0 ? `${counts.total} Active` : "Live API"}
+            </Badge>
+          ) : source === "preview" ? (
             <Badge variant="warning" dot>
-              {alerts.length} Active
+              UI Preview Data
             </Badge>
           ) : undefined
+        }
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={handleRetry}
+            disabled={isLoading || isRefreshing}
+          >
+            <RefreshCw
+              className={cn(
+                "w-3.5 h-3.5 mr-1.5",
+                isRefreshing && "animate-spin"
+              )}
+            />
+            Refresh
+          </Button>
         }
       />
 
       {notice && (
         <DemoNoticeBanner
-          title={source === "preview" ? "Preview Mode" : "Backend Dependency"}
+          title={source === "preview" ? "Preview Mode" : "Notice"}
           description={notice}
         />
       )}
 
-      <Tabs
-        activeTab={activeTab}
-        onChange={(id) => setActiveTab(id as "all" | PharmacyAlertType)}
-        tabs={[
-          { id: "all", label: "All Alerts", count: alerts.length },
-          {
-            id: "LOW_STOCK",
-            label: "Low Stock",
-            count: alerts.filter((a) => a.type === "LOW_STOCK").length,
-          },
-          {
-            id: "OUT_OF_STOCK",
-            label: "Out of Stock",
-            count: alerts.filter((a) => a.type === "OUT_OF_STOCK").length,
-          },
-          {
-            id: "NEAR_EXPIRY",
-            label: "Near Expiry",
-            count: alerts.filter((a) => a.type === "NEAR_EXPIRY").length,
-          },
-          {
-            id: "EXPIRED",
-            label: "Expired",
-            count: alerts.filter((a) => a.type === "EXPIRED").length,
-          },
-        ]}
-      />
+      <div className="space-y-4">
+        <SearchInput
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          onClear={() => setSearchQuery("")}
+          placeholder="Search by medicine name, batch number, or message..."
+          aria-label="Search inventory and expiry alerts"
+        />
+
+        <Tabs
+          activeTab={activeTab}
+          onChange={(id) => setActiveTab(id as "all" | PharmacyAlertType)}
+          tabs={[
+            { id: "all", label: "All Alerts", count: counts.total },
+            { id: "LOW_STOCK", label: "Low Stock", count: counts.lowStock },
+            {
+              id: "OUT_OF_STOCK",
+              label: "Out of Stock",
+              count: counts.outOfStock,
+            },
+            {
+              id: "NEAR_EXPIRY",
+              label: "Near Expiry",
+              count: counts.nearExpiry,
+            },
+            { id: "EXPIRED", label: "Expired", count: counts.expired },
+          ]}
+        />
+      </div>
 
       {isLoading ? (
         <LoadingSkeleton rows={4} />
       ) : error ? (
-        <ErrorState title="Unable to load alerts" description={error} />
-      ) : source === "unavailable" ? (
+        <ErrorState
+          title={
+            errorStatus === 403
+              ? "Pharmacy Access Denied (403)"
+              : errorStatus === 404
+                ? "Alerts Not Found (404)"
+                : "Unable to load alerts"
+          }
+          description={error}
+          actionLabel={errorStatus === 403 ? undefined : "Retry"}
+          onAction={errorStatus === 403 ? undefined : handleRetry}
+        />
+      ) : alerts.length === 0 ? (
         <EmptyState
-          title="Alerts endpoint unavailable"
-          description="GET /api/v1/pharmacies/:id/alerts is awaiting Person B implementation."
+          title="No active alerts"
+          description="All monitored inventory items are healthy with sufficient stock and valid expiry dates."
         />
       ) : filtered.length === 0 ? (
         <EmptyState
-          title="No alerts in this category"
-          description="All monitored inventory items in this category are healthy."
+          title="No matching alerts"
+          description="No alerts match the selected category or search query."
+          actionLabel="Clear Search & Filters"
+          onAction={() => {
+            setSearchQuery("");
+            setActiveTab("all");
+          }}
         />
       ) : (
         <div className="space-y-3">
           {filtered.map((alert) => (
             <Card key={alert.id} interactive>
               <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-start gap-3">
+                <div className="flex items-start gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0">
                     {renderAlertIcon(alert.type)}
                   </div>
-                  <div className="space-y-1">
+                  <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       {renderAlertBadge(alert.type)}
+                      {renderSeverityBadge(alert.severity)}
                       <span className="font-bold text-sm text-slate-900">
                         {alert.medicineName}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-600">{alert.detail}</p>
+                    <p className="text-xs text-slate-700">
+                      {alert.message || alert.detail}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                      {alert.batchNumber && (
+                        <span>
+                          Batch:{" "}
+                          <strong className="text-slate-700">
+                            {alert.batchNumber}
+                          </strong>
+                        </span>
+                      )}
+                      {typeof alert.quantityAvailable === "number" && (
+                        <span>
+                          Qty:{" "}
+                          <strong className="text-slate-700">
+                            {alert.quantityAvailable}
+                          </strong>
+                        </span>
+                      )}
+                      {typeof alert.reorderThreshold === "number" && (
+                        <span>
+                          Threshold:{" "}
+                          <strong className="text-slate-700">
+                            {alert.reorderThreshold}
+                          </strong>
+                        </span>
+                      )}
+                      {alert.expiryDate && (
+                        <span>
+                          Expiry:{" "}
+                          <strong className="text-slate-700">
+                            {alert.expiryDate}
+                          </strong>
+                        </span>
+                      )}
+                      {typeof alert.daysToExpiry === "number" && (
+                        <span>
+                          {alert.daysToExpiry <= 0
+                            ? `Expired ${Math.abs(alert.daysToExpiry)}d ago`
+                            : `${alert.daysToExpiry} days until expiry`}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
