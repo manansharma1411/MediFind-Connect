@@ -6,6 +6,7 @@ import {
   inventoryQuerySchema,
   itemIdParamSchema,
   pharmacyIdParamSchema,
+  publicPharmacyDirectoryQuerySchema,
   registerPharmacySchema,
   selfRegisterPharmacySchema,
   stockHistoryQuerySchema,
@@ -31,6 +32,20 @@ export function createPharmacyController(
   adminRoleChecker?: AdminRoleChecker
 ) {
   return {
+    listPublicPharmacies: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        const query = publicPharmacyDirectoryQuerySchema.parse(req.query);
+        const data = await service.listPublicPharmacies(query);
+        res.status(200).json({
+          success: true,
+          data,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+
     registerPharmacy: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         const userId = getAuthenticatedUserId(req);

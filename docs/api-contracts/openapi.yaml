@@ -226,6 +226,59 @@ paths:
           description: Rate limit exceeded
 
   /api/v1/pharmacies:
+    get:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] Public pharmacy directory (verified, active, non-demo pharmacies; no JWT required)'
+      parameters:
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: city
+          in: query
+          schema:
+            type: string
+        - name: area
+          in: query
+          schema:
+            type: string
+        - name: pincode
+          in: query
+          schema:
+            type: string
+        - name: is24x7
+          in: query
+          schema:
+            type: boolean
+        - name: lat
+          in: query
+          schema:
+            type: number
+        - name: lng
+          in: query
+          schema:
+            type: number
+        - name: radiusKm
+          in: query
+          schema:
+            type: number
+            default: 25
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Paginated list of public-safe verified pharmacies
+        '400':
+          $ref: '#/components/responses/BadRequest'
     post:
       tags:
         - Pharmacy Management (Operational)

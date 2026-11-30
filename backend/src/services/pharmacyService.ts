@@ -8,12 +8,13 @@ import {
   PharmacyStaffMembership,
   PharmacyStaffRole,
   PrivateInventoryItemRecord,
+  PublicPharmacyDirectoryRecord,
   RegisterPharmacyInput,
   UpdateInventoryItemInput,
   UpdatePharmacyProfileInput,
 } from '../repositories/pharmacyRepository.js';
 import { AppError } from '../types/index.js';
-import { getIndianTimeParts } from './medicineService.js';
+import { calculateDistanceKm, getIndianTimeParts } from './medicineService.js';
 import {
   IAuthAdminService,
   supabaseAuthAdminService,
@@ -140,6 +141,102 @@ export class PharmacyService {
     private readonly repository: IPharmacyRepository,
     private readonly authAdmin: IAuthAdminService = supabaseAuthAdminService
   ) {}
+
+  async listPublicPharmacies(query: {
+    search?: string;
+    q?: string;
+    city?: string;
+    area?: string;
+    pincode?: string;
+    is24x7?: boolean;
+    lat?: number;
+    lng?: number;
+    radiusKm: number;
+    page: number;
+    limit: number;
+  }) {
+    const records: PublicPharmacyDirectoryRecord[] = this.repository.listPublicPharmacies
+      ? await this.repository.listPublicPharmacies()
+      : [];
+
+    const searchTerm = (query.search || query.q || '').trim().toLowerCase();
+    const cityFilter = query.city?.trim().toLowerCase();
+    const areaFilter = query.area?.trim().toLowerCase();
+    const hasCoords = query.lat !== undefined && query.lng !== undefined;
+
+    type PublicDirectoryItem = Omit<PublicPharmacyDirectoryRecord, 'isActive' | 'isDemo'> & {
+      distanceKm?: number;
+    };
+
+    const eligibleAndFiltered: PublicDirectoryItem[] = [];
+
+    for (const p of records) {
+      // Defense-in-depth eligibility check
+      if (
+        p.verificationStatus !== 'VERIFIED' ||
+        !p.isLicensedVerified ||
+        !p.isActive ||
+        p.isDemo
+      ) {
+        continue;
+      }
+
+      if (cityFilter && p.city.trim().toLowerCase() !== cityFilter) continue;
+      if (areaFilter && !p.area.toLowerCase().includes(areaFilter)) continue;
+      if (query.pincode && p.pincode !== query.pincode) continue;
+      if (query.is24x7 !== undefined && p.is24x7 !== query.is24x7) continue;
+
+      if (searchTerm) {
+        const matches =
+          p.name.toLowerCase().includes(searchTerm) ||
+          p.address.toLowerCase().includes(searchTerm) ||
+          p.area.toLowerCase().includes(searchTerm) ||
+          p.city.toLowerCase().includes(searchTerm) ||
+          p.pincode.includes(searchTerm);
+        if (!matches) continue;
+      }
+
+      let distanceKm: number | undefined;
+      if (hasCoords) {
+        if (p.lat === null || p.lng === null) {
+          continue; // Safely exclude pharmacies without coordinates when radius search is requested
+        }
+        distanceKm = calculateDistanceKm(query.lat!, query.lng!, p.lat, p.lng);
+        if (distanceKm > query.radiusKm) {
+          continue;
+        }
+      }
+
+      // Project ONLY public-safe fields (exclude internal flags/IDs)
+      const { isActive: _a, isDemo: _d, ...publicSafe } = p;
+      eligibleAndFiltered.push({
+        ...publicSafe,
+        ...(distanceKm !== undefined ? { distanceKm } : {}),
+      });
+    }
+
+    if (hasCoords) {
+      eligibleAndFiltered.sort(
+        (a, b) => (a.distanceKm ?? 0) - (b.distanceKm ?? 0) || a.name.localeCompare(b.name)
+      );
+    } else {
+      eligibleAndFiltered.sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    const total = eligibleAndFiltered.length;
+    const totalPages = total > 0 ? Math.ceil(total / query.limit) : 0;
+    const start = (query.page - 1) * query.limit;
+
+    return {
+      items: eligibleAndFiltered.slice(start, start + query.limit),
+      pagination: {
+        page: query.page,
+        limit: query.limit,
+        total,
+        totalPages,
+      },
+    };
+  }
 
   async resolveAuthorizedPharmacy(userId: string): Promise<PharmacyProfileRecord> {
     const pharmacy = await this.repository.findPharmacyByUserId(userId);

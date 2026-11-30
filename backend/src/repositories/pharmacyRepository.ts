@@ -140,9 +140,38 @@ export interface PharmacyStaffMembership {
   isActive: boolean;
 }
 
+export interface PublicPharmacyDirectoryRecord {
+  id: string;
+  name: string;
+  phone: string;
+  address: string;
+  area: string;
+  city: string;
+  state: string;
+  pincode: string;
+  lat: number | null;
+  lng: number | null;
+  is24x7: boolean;
+  operatingHours: OperatingHourEntry[];
+  verificationStatus: 'VERIFIED';
+  isLicensedVerified: true;
+  isActive: true;
+  isDemo: false;
+  location: {
+    address: string;
+    area: string;
+    city: string;
+    state: string;
+    pincode: string;
+    lat: number | null;
+    lng: number | null;
+  };
+}
+
 export interface IPharmacyRepository {
   findPharmacyByUserId(userId: string): Promise<PharmacyProfileRecord | null>;
   findPharmacyById?(pharmacyId: string): Promise<PharmacyProfileRecord | null>;
+  listPublicPharmacies?(): Promise<PublicPharmacyDirectoryRecord[]>;
   findStaffMembership?(pharmacyId: string, userId: string): Promise<PharmacyStaffMembership | null>;
   createPharmacyForUser(userId: string, input: RegisterPharmacyInput): Promise<PharmacyProfileRecord>;
   updatePharmacyProfile(
@@ -273,6 +302,112 @@ export class SupabasePharmacyRepository implements IPharmacyRepository {
       isExpired: expiryDate <= today,
       updatedAt: String(row.updated_at),
     };
+  }
+
+  async listPublicPharmacies(): Promise<PublicPharmacyDirectoryRecord[]> {
+    const client = this.getClient();
+    const { data, error } = await client
+      .from('pharmacies')
+      .select(
+        `
+        id,
+        name,
+        phone,
+        is_24x7,
+        verification_status,
+        is_licensed_verified,
+        is_active,
+        is_demo,
+        pharmacy_locations (
+          address,
+          area,
+          city,
+          state,
+          pincode,
+          lat,
+          lng
+        ),
+        pharmacy_operating_hours (
+          day_of_week,
+          open_time,
+          close_time,
+          is_closed,
+          timezone
+        )
+      `
+      )
+      .eq('verification_status', 'VERIFIED')
+      .eq('is_licensed_verified', true)
+      .eq('is_active', true)
+      .eq('is_demo', false)
+      .order('name', { ascending: true });
+
+    if (error) {
+      throw new AppError(
+        500,
+        'DATABASE_ERROR',
+        `Failed to load public pharmacy directory: ${error.message}`
+      );
+    }
+
+    return (data || []).map((row: Record<string, unknown>) => {
+      const rawLoc = row.pharmacy_locations;
+      const loc = (Array.isArray(rawLoc) ? rawLoc[0] : rawLoc) as Record<string, unknown> | null;
+      const rawHours = Array.isArray(row.pharmacy_operating_hours)
+        ? row.pharmacy_operating_hours
+        : [];
+      const operatingHours: OperatingHourEntry[] = rawHours
+        .map((h: Record<string, unknown>) => ({
+          dayOfWeek: Number(h.day_of_week),
+          openTime: h.open_time ? String(h.open_time) : null,
+          closeTime: h.close_time ? String(h.close_time) : null,
+          isClosed: Boolean(h.is_closed),
+          timezone: String(h.timezone || 'Asia/Kolkata'),
+        }))
+        .sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+
+      const address = String(loc?.address ?? '');
+      const area = String(loc?.area ?? '');
+      const city = String(loc?.city ?? '');
+      const state = String(loc?.state ?? '');
+      const pincode = String(loc?.pincode ?? '');
+      const lat =
+        loc?.lat !== null && loc?.lat !== undefined && Number.isFinite(Number(loc.lat))
+          ? Number(loc.lat)
+          : null;
+      const lng =
+        loc?.lng !== null && loc?.lng !== undefined && Number.isFinite(Number(loc.lng))
+          ? Number(loc.lng)
+          : null;
+
+      return {
+        id: String(row.id),
+        name: String(row.name),
+        phone: String(row.phone),
+        address,
+        area,
+        city,
+        state,
+        pincode,
+        lat,
+        lng,
+        is24x7: Boolean(row.is_24x7),
+        operatingHours,
+        verificationStatus: 'VERIFIED' as const,
+        isLicensedVerified: true as const,
+        isActive: true as const,
+        isDemo: false as const,
+        location: {
+          address,
+          area,
+          city,
+          state,
+          pincode,
+          lat,
+          lng,
+        },
+      };
+    });
   }
 
   async findPharmacyByUserId(userId: string): Promise<PharmacyProfileRecord | null> {
