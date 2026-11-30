@@ -9,6 +9,31 @@ const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
 const indianPincodeRegex = /^[1-9][0-9]{5}$/;
 const licenseRegex = /^[A-Za-z0-9\-\/\s]{4,100}$/;
 
+export const publicPharmacyDirectoryQuerySchema = z
+  .object({
+    search: z.string().trim().max(150).optional(),
+    q: z.string().trim().max(150).optional(),
+    city: z.string().trim().min(1).max(100).optional(),
+    area: z.string().trim().min(1).max(120).optional(),
+    pincode: z
+      .string()
+      .trim()
+      .regex(indianPincodeRegex, 'Must be a valid 6-digit Indian PIN code')
+      .optional(),
+    is24x7: z
+      .enum(['true', 'false'])
+      .optional()
+      .transform((v) => (v === undefined ? undefined : v === 'true')),
+    lat: z.coerce.number().min(-90).max(90).optional(),
+    lng: z.coerce.number().min(-180).max(180).optional(),
+    radiusKm: z.coerce.number().min(0.5).max(200).default(25),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .refine((data) => (data.lat === undefined) === (data.lng === undefined), {
+    message: 'Both lat and lng must be provided together',
+  });
+
 export const operatingHourEntrySchema = z
   .object({
     dayOfWeek: z.number().int().min(0).max(6),

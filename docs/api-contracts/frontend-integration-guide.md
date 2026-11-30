@@ -138,9 +138,8 @@ List endpoints accept `?page=1&limit=20` (max `limit=100`) and return:
   * `GET /api/v1/intelligence/matches` — Potential peer-to-peer transfer matches for verified pharmacies (excludes expired/reserved/controlled/cold-chain; never auto-creates transfers).
   * *Privacy & Thresholds:* Minimum group threshold (`DEMAND_MIN_THRESHOLD`, default `5`) suppresses small groups and prevents differencing; no raw events, IPs, or exact timestamps are exposed; 90-day aggregate retention and 15-minute SHA-256 deduplication window.
 
-### Planned for Upcoming Phases (NOT YET IMPLEMENTED)
-Do **not** call these in production UI without fallback/mocking until Person B marks them operational:
-* **Public Pharmacy Directory:** `GET /api/v1/pharmacies`, `GET /api/v1/pharmacies/:id`
+### Operational Public Pharmacy Directory
+* `GET /api/v1/pharmacies` — Public (no Bearer JWT), returns verified, licensed, active, non-demo pharmacies with `search`, `city`, `area`, `pincode`, `is24x7`, `lat`/`lng`/`radiusKm`, `page`, `limit`.
 
 ---
 
@@ -150,7 +149,7 @@ Do **not** call these in production UI without fallback/mocking until Person B m
 | :--- | :--- | :--- | :--- | :--- |
 | **Landing Page** | `/` | Backend liveness (`GET /health`) | Public | **Available Now** |
 | **Medicine Search** | `/medicines` | `GET /api/v1/medicines?q=...`, `GET /api/v1/medicines/:id/availability`, `.../prices` | Public | Planned |
-| **Pharmacy Discovery** | `/pharmacies` | `GET /api/v1/pharmacies?area=...`, `GET /api/v1/pharmacies/:id` | Public | Planned |
+| **Pharmacy Discovery** | `/pharmacies` | `GET /api/v1/pharmacies?search=...&city=...&area=...&pincode=...&is24x7=...&lat=...&lng=...&radiusKm=...` | Public | **Available Now** |
 | **Pharmacy Login / Reg** | `/pharmacy/login`, `/register` | `POST /api/v1/auth/login`, `POST /api/v1/pharmacies/register` | Public | Planned |
 | **Pharmacy Dashboard** | `/pharmacy/dashboard` | `GET /api/v1/pharmacies/:id/dashboard`, `GET /api/v1/pharmacies/me/dashboard` (inventory summary, expiry monitoring, stock alerts, recent movements, verification status) | `Bearer` (owner/staff of `:id` or platform admin) | **Available Now** |
 | **Inventory Management** | `/pharmacy/inventory` | `GET/POST /api/v1/pharmacies/:id/inventory`, `GET/PUT /api/v1/pharmacies/:id/inventory/:itemId`, `POST /api/v1/pharmacies/:id/inventory/:itemId/adjust`, `GET /api/v1/pharmacies/:id/inventory/:itemId/history` (and `/me/inventory*`) | `Bearer` (`pharmacy_staff` of `:id` with active membership) | **Available Now** |

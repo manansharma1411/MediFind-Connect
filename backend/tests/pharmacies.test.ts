@@ -317,11 +317,12 @@ test.after(() => {
 });
 
 test('Auth & Public Isolation: GET /api/v1/pharmacies does not trigger 401, while protected routes enforce 401/403', async () => {
-  // Public directory (planned) must NOT return 401 Missing Bearer token
+  // Public directory must NOT return 401 Missing Bearer token
   const publicDir = await fetch(`${baseUrl}/api/v1/pharmacies`);
-  assert.equal(publicDir.status, 404);
+  assert.equal(publicDir.status, 200);
   const publicBody = await publicDir.json();
-  assert.equal(publicBody.error.code, 'RESOURCE_NOT_FOUND');
+  assert.equal(publicBody.success, true);
+  assert.ok(Array.isArray(publicBody.data.items));
 
   // Protected registration requires Bearer token
   const unauthPost = await fetch(`${baseUrl}/api/v1/pharmacies`, {

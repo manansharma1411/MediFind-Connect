@@ -86,6 +86,9 @@ export function createPharmacyRouter(options?: {
     }
   };
 
+  // Public Pharmacy Directory (unauthenticated, returns only VERIFIED public-safe records)
+  router.get('/', controller.listPublicPharmacies);
+
   // Canonical self-service & authenticated pharmacy registration
   router.post('/register', registrationLimiter, optionalStrictAuth, controller.selfRegisterPharmacy);
 
