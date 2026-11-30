@@ -131,9 +131,19 @@ export interface AdjustInventoryInput {
   notes?: string | null;
 }
 
+export type PharmacyStaffRole = 'owner' | 'manager' | 'dispenser';
+
+export interface PharmacyStaffMembership {
+  pharmacyId: string;
+  userId: string;
+  staffRole: PharmacyStaffRole;
+  isActive: boolean;
+}
+
 export interface IPharmacyRepository {
   findPharmacyByUserId(userId: string): Promise<PharmacyProfileRecord | null>;
   findPharmacyById?(pharmacyId: string): Promise<PharmacyProfileRecord | null>;
+  findStaffMembership?(pharmacyId: string, userId: string): Promise<PharmacyStaffMembership | null>;
   createPharmacyForUser(userId: string, input: RegisterPharmacyInput): Promise<PharmacyProfileRecord>;
   updatePharmacyProfile(
     pharmacyId: string,
@@ -318,6 +328,32 @@ export class SupabasePharmacyRepository implements IPharmacyRepository {
     return data ? this.mapProfile(data as Record<string, unknown>) : null;
   }
 
+  async findStaffMembership(
+    pharmacyId: string,
+    userId: string
+  ): Promise<PharmacyStaffMembership | null> {
+    const client = getServiceSupabaseClient();
+    if (!client) return null;
+
+    const { data, error } = await client
+      .from('pharmacy_staff')
+      .select('pharmacy_id, user_id, staff_role, is_active')
+      .eq('pharmacy_id', pharmacyId)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (error || !data) {
+      return null;
+    }
+
+    return {
+      pharmacyId: String(data.pharmacy_id),
+      userId: String(data.user_id),
+      staffRole: String(data.staff_role) as PharmacyStaffRole,
+      isActive: data.is_active === undefined ? true : Boolean(data.is_active),
+    };
+  }
+
   async createPharmacyForUser(
     userId: string,
     input: RegisterPharmacyInput
@@ -371,11 +407,22 @@ export class SupabasePharmacyRepository implements IPharmacyRepository {
       throw new AppError(500, 'DATABASE_ERROR', `Failed to save pharmacy location: ${locErr.message}`);
     }
 
-    await client.from('pharmacy_staff').insert({
+    const { error: staffErr } = await client.from('pharmacy_staff').insert({
       pharmacy_id: pharm.id,
       user_id: userId,
       staff_role: 'owner',
+      is_active: true,
     });
+
+    if (staffErr) {
+      await client.from('pharmacy_locations').delete().eq('pharmacy_id', pharm.id);
+      await client.from('pharmacies').delete().eq('id', pharm.id);
+      throw new AppError(
+        500,
+        'DATABASE_ERROR',
+        `Failed to create pharmacy owner membership: ${staffErr.message}`
+      );
+    }
 
     const created = await this.findPharmacyByUserId(userId);
     if (!created) {
