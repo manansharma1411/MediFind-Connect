@@ -122,9 +122,9 @@ List endpoints accept `?page=1&limit=20` (max `limit=100`) and return:
   * `GET /api/v1/pharmacies/me/history` and `GET /api/v1/pharmacies/:id/history` — Pharmacy-wide stock movement history (filterable by `movementType`, `reason`, `medicineId`, `q`, `from`/`to`, paginated).
 * **Pharmacy-to-Pharmacy Collaboration (Requires `Authorization: Bearer <Supabase_JWT>`):**
   * `GET /api/v1/collaboration/stock` — Discover eligible transfer stock (excludes expired, controlled, and private counts).
-  * `GET / POST /api/v1/collaboration/transfers` — List participant transfers or create a new transfer request.
-  * `GET /api/v1/collaboration/transfers/:transferId` — View transfer details and immutable audit history.
-  * `POST /api/v1/collaboration/transfers/:transferId/{approve|reject|dispatch|receive|cancel}` — Atomic state transitions (supports `Idempotency-Key` header).
+  * `GET / POST /api/v1/collaboration/transfers` and `GET / POST /api/v1/transfers` — List participant transfers (`?direction=incoming&page=1&limit=20`) or create a new transfer request.
+  * `GET /api/v1/collaboration/transfers/:transferId` and `GET /api/v1/transfers/:transferId` — View transfer details and immutable audit history.
+  * `POST /api/v1/collaboration/transfers/:transferId/{approve|reject|dispatch|receive|cancel}` and `POST /api/v1/transfers/:transferId/{approve|reject|dispatch|receive|cancel}` — Atomic state transitions (supports `Idempotency-Key` header).
 * **Local Demand Intelligence (Requires `Authorization: Bearer <Supabase_JWT>` + Authorized Pharmacy):**
   * `GET /api/v1/intelligence/demand/overview` — Area-scoped aggregated demand, unmet signals, eligible supply indicators, and period-over-period change.
   * `GET /api/v1/intelligence/demand/trends` — Day/week aggregated search trends (`medicineId`, `area`, `fromDate`, `toDate`, `granularity`, `page`, `limit`).
