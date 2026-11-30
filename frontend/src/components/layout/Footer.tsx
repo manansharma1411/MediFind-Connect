@@ -83,7 +83,7 @@ export function Footer() {
         </div>
 
         <div className="pt-6 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <span>MediFind Connect — Frontend Foundation (Phase 2)</span>
+          <span>MediFind Connect</span>
           <span>Architecture: Next.js App Router + TypeScript + Tailwind CSS</span>
         </div>
       </PageContainer>
