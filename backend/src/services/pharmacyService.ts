@@ -16,6 +16,12 @@ import {
   IAuthAdminService,
   supabaseAuthAdminService,
 } from './authAdminService.js';
+import {
+  AdminRoleChecker,
+  AuthenticatedUser,
+  checkDatabaseAdminRole,
+  isAdministratorUser,
+} from '../middleware/auth.js';
 import { logger } from '../utils/logger.js';
 
 export interface PharmacyRegistrationResultDto {
@@ -72,20 +78,49 @@ export interface PharmacyAlert {
   message: string;
 }
 
+export interface ExpiryMonitorEntry {
+  inventoryItemId: string;
+  medicineId: string;
+  medicineName: string;
+  batchNumber: string;
+  quantityAvailable: number;
+  expiryDate: string;
+  daysToExpiry: number;
+}
+
 export interface PharmacyDashboardDto {
   pharmacy: {
     id: string;
     name: string;
     verificationStatus: string;
     isLicensedVerified: boolean;
+    isActive: boolean;
   };
   metrics: {
+    totalItems: number;
     totalActiveItems: number;
     totalUnitsAvailable: number;
+    distinctMedicines: number;
+    availableItems: number;
     lowStockCount: number;
     outOfStockCount: number;
     expiringSoonCount: number;
     expiredCount: number;
+  };
+  expiryMonitoring: {
+    warningWindowDays: number;
+    approachingExpiry: ExpiryMonitorEntry[];
+    expiredItems: ExpiryMonitorEntry[];
+  };
+  alerts: {
+    items: PharmacyAlert[];
+    summary: {
+      total: number;
+      expired: number;
+      nearExpiry: number;
+      outOfStock: number;
+      lowStock: number;
+    };
   };
   recentMovements: InventoryMovementRecord[];
 }
@@ -245,25 +280,140 @@ export class PharmacyService {
     return this.repository.upsertOperatingHours(pharmacy.id, hours);
   }
 
-  async getDashboard(userId: string, now: Date = new Date()): Promise<PharmacyDashboardDto> {
-    const pharmacy = await this.resolveAuthorizedPharmacy(userId);
+  private buildAlertsFromItems(
+    items: PrivateInventoryItemRecord[],
+    todayIst: string,
+    nearExpiryDays = 30
+  ): {
+    alerts: PharmacyAlert[];
+    summary: {
+      total: number;
+      expired: number;
+      nearExpiry: number;
+      outOfStock: number;
+      lowStock: number;
+    };
+  } {
+    const alerts: PharmacyAlert[] = [];
+
+    for (const item of items) {
+      const daysToExpiry = daysBetweenIst(todayIst, item.expiryDate);
+
+      if (daysToExpiry <= 0) {
+        alerts.push({
+          id: `expired-${item.id}`,
+          type: 'EXPIRED',
+          severity: 'CRITICAL',
+          inventoryItemId: item.id,
+          medicineId: item.medicineId,
+          medicineName: item.medicineName,
+          batchNumber: item.batchNumber,
+          quantityAvailable: item.quantityAvailable,
+          reorderThreshold: item.reorderThreshold,
+          expiryDate: item.expiryDate,
+          daysToExpiry,
+          message: `Batch ${item.batchNumber} expired on ${item.expiryDate}. Remove from sellable stock immediately.`,
+        });
+        continue;
+      }
+
+      if (daysToExpiry <= nearExpiryDays) {
+        alerts.push({
+          id: `near-expiry-${item.id}`,
+          type: 'NEAR_EXPIRY',
+          severity: daysToExpiry <= 7 ? 'CRITICAL' : 'WARNING',
+          inventoryItemId: item.id,
+          medicineId: item.medicineId,
+          medicineName: item.medicineName,
+          batchNumber: item.batchNumber,
+          quantityAvailable: item.quantityAvailable,
+          reorderThreshold: item.reorderThreshold,
+          expiryDate: item.expiryDate,
+          daysToExpiry,
+          message: `Batch ${item.batchNumber} expires in ${daysToExpiry} day(s) (${item.expiryDate}).`,
+        });
+      }
+
+      if (item.quantityAvailable <= 0) {
+        alerts.push({
+          id: `out-of-stock-${item.id}`,
+          type: 'OUT_OF_STOCK',
+          severity: 'CRITICAL',
+          inventoryItemId: item.id,
+          medicineId: item.medicineId,
+          medicineName: item.medicineName,
+          batchNumber: item.batchNumber,
+          quantityAvailable: item.quantityAvailable,
+          reorderThreshold: item.reorderThreshold,
+          expiryDate: item.expiryDate,
+          daysToExpiry,
+          message: `${item.medicineName} (Batch ${item.batchNumber}) is out of available stock.`,
+        });
+      } else if (item.quantityAvailable <= item.reorderThreshold) {
+        alerts.push({
+          id: `low-stock-${item.id}`,
+          type: 'LOW_STOCK',
+          severity: 'WARNING',
+          inventoryItemId: item.id,
+          medicineId: item.medicineId,
+          medicineName: item.medicineName,
+          batchNumber: item.batchNumber,
+          quantityAvailable: item.quantityAvailable,
+          reorderThreshold: item.reorderThreshold,
+          expiryDate: item.expiryDate,
+          daysToExpiry,
+          message: `${item.medicineName} is low on stock (${item.quantityAvailable} <= threshold ${item.reorderThreshold}).`,
+        });
+      }
+    }
+
+    const summary = {
+      total: alerts.length,
+      expired: alerts.filter((a) => a.type === 'EXPIRED').length,
+      nearExpiry: alerts.filter((a) => a.type === 'NEAR_EXPIRY').length,
+      outOfStock: alerts.filter((a) => a.type === 'OUT_OF_STOCK').length,
+      lowStock: alerts.filter((a) => a.type === 'LOW_STOCK').length,
+    };
+
+    return { alerts, summary };
+  }
+
+  private async buildDashboardForPharmacy(
+    pharmacy: PharmacyProfileRecord,
+    now: Date = new Date(),
+    nearExpiryDays = 30
+  ): Promise<PharmacyDashboardDto> {
     const items = await this.repository.listAllInventory(pharmacy.id);
     const recentMovements = await this.repository.getRecentMovements(pharmacy.id, 10);
     const { dateStr: todayIst } = getIndianTimeParts(now);
 
     let totalActiveItems = 0;
     let totalUnitsAvailable = 0;
+    let availableItems = 0;
     let lowStockCount = 0;
     let outOfStockCount = 0;
     let expiringSoonCount = 0;
     let expiredCount = 0;
+    const distinctMedicineIds = new Set<string>();
+    const approachingExpiry: ExpiryMonitorEntry[] = [];
+    const expiredItems: ExpiryMonitorEntry[] = [];
 
     for (const item of items) {
+      distinctMedicineIds.add(item.medicineId);
       const daysLeft = daysBetweenIst(todayIst, item.expiryDate);
       const isExpired = daysLeft <= 0;
 
       if (isExpired) {
         expiredCount++;
+        expiredItems.push({
+          inventoryItemId: item.id,
+          medicineId: item.medicineId,
+          medicineName: item.medicineName,
+          batchNumber: item.batchNumber,
+          quantityAvailable: item.quantityAvailable,
+          expiryDate: item.expiryDate,
+          daysToExpiry: daysLeft,
+        });
         continue; // Expired inventory is NOT active sellable stock
       }
 
@@ -274,12 +424,25 @@ export class PharmacyService {
         outOfStockCount++;
       } else if (item.status === 'LOW_STOCK') {
         lowStockCount++;
+      } else {
+        availableItems++;
       }
 
-      if (daysLeft <= 30) {
+      if (daysLeft <= nearExpiryDays) {
         expiringSoonCount++;
+        approachingExpiry.push({
+          inventoryItemId: item.id,
+          medicineId: item.medicineId,
+          medicineName: item.medicineName,
+          batchNumber: item.batchNumber,
+          quantityAvailable: item.quantityAvailable,
+          expiryDate: item.expiryDate,
+          daysToExpiry: daysLeft,
+        });
       }
     }
+
+    const alertData = this.buildAlertsFromItems(items, todayIst, nearExpiryDays);
 
     return {
       pharmacy: {
@@ -287,17 +450,75 @@ export class PharmacyService {
         name: pharmacy.name,
         verificationStatus: pharmacy.verificationStatus,
         isLicensedVerified: pharmacy.isLicensedVerified,
+        isActive: pharmacy.isActive,
       },
       metrics: {
+        totalItems: items.length,
         totalActiveItems,
         totalUnitsAvailable,
+        distinctMedicines: distinctMedicineIds.size,
+        availableItems,
         lowStockCount,
         outOfStockCount,
         expiringSoonCount,
         expiredCount,
       },
+      expiryMonitoring: {
+        warningWindowDays: nearExpiryDays,
+        approachingExpiry,
+        expiredItems,
+      },
+      alerts: {
+        items: alertData.alerts,
+        summary: alertData.summary,
+      },
       recentMovements,
     };
+  }
+
+  async getDashboard(userId: string, now: Date = new Date()): Promise<PharmacyDashboardDto> {
+    const pharmacy = await this.resolveAuthorizedPharmacy(userId);
+    return this.buildDashboardForPharmacy(pharmacy, now);
+  }
+
+  async getDashboardById(
+    pharmacyId: string,
+    user: AuthenticatedUser,
+    adminRoleChecker: AdminRoleChecker = checkDatabaseAdminRole,
+    now: Date = new Date()
+  ): Promise<PharmacyDashboardDto> {
+    let isAdmin = isAdministratorUser(user);
+    if (!isAdmin) {
+      try {
+        const dbRole = await adminRoleChecker(user.id);
+        isAdmin = Boolean(
+          dbRole && (dbRole === 'super_admin' || dbRole === 'network_admin' || dbRole === 'admin')
+        );
+      } catch {
+        isAdmin = false;
+      }
+    }
+
+    if (isAdmin) {
+      const target = this.repository.findPharmacyById
+        ? await this.repository.findPharmacyById(pharmacyId)
+        : null;
+      if (!target) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', `Pharmacy ${pharmacyId} not found.`);
+      }
+      return this.buildDashboardForPharmacy(target, now);
+    }
+
+    const userPharmacy = await this.repository.findPharmacyByUserId(user.id);
+    if (!userPharmacy || userPharmacy.id !== pharmacyId) {
+      throw new AppError(
+        403,
+        'FORBIDDEN',
+        'You are not authorized to access this pharmacy dashboard.'
+      );
+    }
+
+    return this.buildDashboardForPharmacy(userPharmacy, now);
   }
 
   async listInventory(
@@ -462,88 +683,6 @@ export class PharmacyService {
     const pharmacy = await this.resolveAuthorizedPharmacy(userId);
     const items = await this.repository.listAllInventory(pharmacy.id);
     const { dateStr: todayIst } = getIndianTimeParts(now);
-
-    const alerts: PharmacyAlert[] = [];
-
-    for (const item of items) {
-      const daysToExpiry = daysBetweenIst(todayIst, item.expiryDate);
-
-      if (daysToExpiry <= 0) {
-        alerts.push({
-          id: `expired-${item.id}`,
-          type: 'EXPIRED',
-          severity: 'CRITICAL',
-          inventoryItemId: item.id,
-          medicineId: item.medicineId,
-          medicineName: item.medicineName,
-          batchNumber: item.batchNumber,
-          quantityAvailable: item.quantityAvailable,
-          reorderThreshold: item.reorderThreshold,
-          expiryDate: item.expiryDate,
-          daysToExpiry,
-          message: `Batch ${item.batchNumber} expired on ${item.expiryDate}. Remove from sellable stock immediately.`,
-        });
-        continue; // Do not emit low-stock alerts for expired batches
-      }
-
-      if (daysToExpiry <= nearExpiryDays) {
-        alerts.push({
-          id: `near-expiry-${item.id}`,
-          type: 'NEAR_EXPIRY',
-          severity: daysToExpiry <= 7 ? 'CRITICAL' : 'WARNING',
-          inventoryItemId: item.id,
-          medicineId: item.medicineId,
-          medicineName: item.medicineName,
-          batchNumber: item.batchNumber,
-          quantityAvailable: item.quantityAvailable,
-          reorderThreshold: item.reorderThreshold,
-          expiryDate: item.expiryDate,
-          daysToExpiry,
-          message: `Batch ${item.batchNumber} expires in ${daysToExpiry} day(s) (${item.expiryDate}).`,
-        });
-      }
-
-      if (item.quantityAvailable <= 0) {
-        alerts.push({
-          id: `out-of-stock-${item.id}`,
-          type: 'OUT_OF_STOCK',
-          severity: 'CRITICAL',
-          inventoryItemId: item.id,
-          medicineId: item.medicineId,
-          medicineName: item.medicineName,
-          batchNumber: item.batchNumber,
-          quantityAvailable: item.quantityAvailable,
-          reorderThreshold: item.reorderThreshold,
-          expiryDate: item.expiryDate,
-          daysToExpiry,
-          message: `${item.medicineName} (Batch ${item.batchNumber}) is out of available stock.`,
-        });
-      } else if (item.quantityAvailable <= item.reorderThreshold) {
-        alerts.push({
-          id: `low-stock-${item.id}`,
-          type: 'LOW_STOCK',
-          severity: 'WARNING',
-          inventoryItemId: item.id,
-          medicineId: item.medicineId,
-          medicineName: item.medicineName,
-          batchNumber: item.batchNumber,
-          quantityAvailable: item.quantityAvailable,
-          reorderThreshold: item.reorderThreshold,
-          expiryDate: item.expiryDate,
-          daysToExpiry,
-          message: `${item.medicineName} is low on stock (${item.quantityAvailable} <= threshold ${item.reorderThreshold}).`,
-        });
-      }
-    }
-
-    const summary = {
-      total: alerts.length,
-      expired: alerts.filter((a) => a.type === 'EXPIRED').length,
-      nearExpiry: alerts.filter((a) => a.type === 'NEAR_EXPIRY').length,
-      outOfStock: alerts.filter((a) => a.type === 'OUT_OF_STOCK').length,
-      lowStock: alerts.filter((a) => a.type === 'LOW_STOCK').length,
-    };
-
-    return { alerts, summary };
+    return this.buildAlertsFromItems(items, todayIst, nearExpiryDays);
   }
 }

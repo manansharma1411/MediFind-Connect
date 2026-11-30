@@ -1,5 +1,9 @@
 import { Router } from 'express';
-import { createPharmacyController, pharmacyController } from '../controllers/pharmacyController.js';
+import {
+  createPharmacyController,
+  defaultPharmacyService,
+  pharmacyController,
+} from '../controllers/pharmacyController.js';
 import {
   createIntelligenceController,
   intelligenceController,
@@ -9,7 +13,13 @@ import {
   createAiIntelligenceController,
 } from '../controllers/aiIntelligenceController.js';
 import { guardPrivateInventory } from '../controllers/medicineController.js';
-import { createRequireAuth, requireAuth, TokenVerifier, verifySupabaseToken } from '../middleware/auth.js';
+import {
+  AdminRoleChecker,
+  createRequireAuth,
+  requireAuth,
+  TokenVerifier,
+  verifySupabaseToken,
+} from '../middleware/auth.js';
 import { createRateLimiter } from '../middleware/rateLimit.js';
 import { PharmacyService } from '../services/pharmacyService.js';
 import { IntelligenceService } from '../services/intelligenceService.js';
@@ -22,10 +32,11 @@ export function createPharmacyRouter(options?: {
   intelligenceService?: IntelligenceService;
   aiIntelligenceService?: AiIntelligenceService;
   tokenVerifier?: TokenVerifier;
+  adminRoleChecker?: AdminRoleChecker;
 }): Router {
   const router = Router();
-  const controller = options?.service
-    ? createPharmacyController(options.service)
+  const controller = options?.service || options?.adminRoleChecker
+    ? createPharmacyController(options.service ?? defaultPharmacyService, options.adminRoleChecker)
     : pharmacyController;
   const intelController = options?.intelligenceService
     ? createIntelligenceController(options.intelligenceService)
@@ -101,6 +112,9 @@ export function createPharmacyRouter(options?: {
   router.put('/me/inventory/:itemId', controller.updateInventoryItem);
   router.post('/me/inventory/:itemId/adjust', controller.adjustInventory);
   router.get('/me/inventory/:itemId/history', controller.getInventoryItemHistory);
+
+  // Authorized Pharmacy Dashboard by :id (owner/staff of :id or platform admin)
+  router.get('/:id/dashboard', auth, controller.getDashboardById);
 
   // Block arbitrary :id/inventory manipulation (must use /me/inventory)
   router.get('/:id/inventory', auth, guardPrivateInventory);

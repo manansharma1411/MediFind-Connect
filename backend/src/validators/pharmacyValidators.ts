@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+export const pharmacyIdParamSchema = z.object({
+  id: z.string().uuid('Pharmacy ID must be a valid UUID'),
+});
+
 const timeRegex = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
 const indianPincodeRegex = /^[1-9][0-9]{5}$/;

@@ -66,12 +66,14 @@ export function createApp(options?: {
     options?.pharmacyService ||
     options?.intelligenceService ||
     options?.aiIntelligenceService ||
-    options?.tokenVerifier
+    options?.tokenVerifier ||
+    options?.adminRoleChecker
       ? createPharmacyRouter({
           service: options.pharmacyService,
           intelligenceService: options.intelligenceService,
           aiIntelligenceService: options.aiIntelligenceService,
           tokenVerifier: options.tokenVerifier,
+          adminRoleChecker: options.adminRoleChecker,
         })
       : pharmacyRoutes;
   app.use('/api/v1/pharmacies', v1Pharmacies);

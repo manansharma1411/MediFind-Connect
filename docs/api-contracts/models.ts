@@ -781,3 +781,87 @@ export interface AdminPlatformSettings {
 export interface AdminSettingsResponse {
   settings: AdminPlatformSettings;
 }
+
+// ============================================================================
+// Pharmacy Operations Dashboard Contracts
+// ============================================================================
+
+export interface PharmacyDashboardResponse {
+  pharmacy: {
+    id: string;
+    name: string;
+    verificationStatus: string;
+    isLicensedVerified: boolean;
+    isActive: boolean;
+  };
+  metrics: {
+    totalItems: number;
+    totalActiveItems: number;
+    totalUnitsAvailable: number;
+    distinctMedicines: number;
+    availableItems: number;
+    lowStockCount: number;
+    outOfStockCount: number;
+    expiringSoonCount: number;
+    expiredCount: number;
+  };
+  expiryMonitoring: {
+    warningWindowDays: number;
+    approachingExpiry: Array<{
+      inventoryItemId: string;
+      medicineId: string;
+      medicineName: string;
+      batchNumber: string;
+      quantityAvailable: number;
+      expiryDate: string;
+      daysToExpiry: number;
+    }>;
+    expiredItems: Array<{
+      inventoryItemId: string;
+      medicineId: string;
+      medicineName: string;
+      batchNumber: string;
+      quantityAvailable: number;
+      expiryDate: string;
+      daysToExpiry: number;
+    }>;
+  };
+  alerts: {
+    items: Array<{
+      id: string;
+      type: 'LOW_STOCK' | 'OUT_OF_STOCK' | 'NEAR_EXPIRY' | 'EXPIRED';
+      severity: 'CRITICAL' | 'WARNING';
+      inventoryItemId: string;
+      medicineId: string;
+      medicineName: string;
+      batchNumber: string;
+      quantityAvailable: number;
+      reorderThreshold: number;
+      expiryDate: string;
+      daysToExpiry: number;
+      message: string;
+    }>;
+    summary: {
+      total: number;
+      expired: number;
+      nearExpiry: number;
+      outOfStock: number;
+      lowStock: number;
+    };
+  };
+  recentMovements: Array<{
+    id: number;
+    inventoryId: string;
+    pharmacyId: string;
+    medicineId: string;
+    medicineName?: string;
+    movementType: string | null;
+    deltaQuantity: number;
+    previousQuantity: number | null;
+    resultingQuantity: number;
+    reason: string;
+    actorId: string | null;
+    notes: string | null;
+    createdAt: string;
+  }>;
+}

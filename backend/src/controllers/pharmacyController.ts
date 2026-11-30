@@ -5,6 +5,7 @@ import {
   alertsQuerySchema,
   inventoryQuerySchema,
   itemIdParamSchema,
+  pharmacyIdParamSchema,
   registerPharmacySchema,
   selfRegisterPharmacySchema,
   updateInventoryItemSchema,
@@ -14,6 +15,7 @@ import {
 import { PharmacyService } from '../services/pharmacyService.js';
 import { SupabasePharmacyRepository } from '../repositories/pharmacyRepository.js';
 import { ApiResponse, AppError } from '../types/index.js';
+import { AdminRoleChecker } from '../middleware/auth.js';
 
 function getAuthenticatedUserId(req: Request): string {
   if (!req.user?.id) {
@@ -22,7 +24,10 @@ function getAuthenticatedUserId(req: Request): string {
   return req.user.id;
 }
 
-export function createPharmacyController(service: PharmacyService) {
+export function createPharmacyController(
+  service: PharmacyService,
+  adminRoleChecker?: AdminRoleChecker
+) {
   return {
     registerPharmacy: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
@@ -138,6 +143,23 @@ export function createPharmacyController(service: PharmacyService) {
       try {
         const userId = getAuthenticatedUserId(req);
         const dashboard = await service.getDashboard(userId);
+        res.status(200).json({
+          success: true,
+          data: dashboard,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+
+    getDashboardById: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        if (!req.user?.id) {
+          throw new AppError(401, 'UNAUTHORIZED', 'Authentication required.');
+        }
+        const { id } = pharmacyIdParamSchema.parse(req.params);
+        const dashboard = await service.getDashboardById(id, req.user, adminRoleChecker);
         res.status(200).json({
           success: true,
           data: dashboard,
@@ -268,5 +290,5 @@ export function createPharmacyController(service: PharmacyService) {
   };
 }
 
-const defaultPharmacyService = new PharmacyService(new SupabasePharmacyRepository());
+export const defaultPharmacyService = new PharmacyService(new SupabasePharmacyRepository());
 export const pharmacyController = createPharmacyController(defaultPharmacyService);

@@ -133,6 +133,7 @@ export interface AdjustInventoryInput {
 
 export interface IPharmacyRepository {
   findPharmacyByUserId(userId: string): Promise<PharmacyProfileRecord | null>;
+  findPharmacyById?(pharmacyId: string): Promise<PharmacyProfileRecord | null>;
   createPharmacyForUser(userId: string, input: RegisterPharmacyInput): Promise<PharmacyProfileRecord>;
   updatePharmacyProfile(
     pharmacyId: string,
@@ -301,6 +302,20 @@ export class SupabasePharmacyRepository implements IPharmacyRepository {
       throw new AppError(500, 'DATABASE_ERROR', `Failed to load pharmacy: ${memErr.message}`);
     }
     return memberPharm ? this.mapProfile(memberPharm as Record<string, unknown>) : null;
+  }
+
+  async findPharmacyById(pharmacyId: string): Promise<PharmacyProfileRecord | null> {
+    const client = this.getClient();
+    const { data, error } = await client
+      .from('pharmacies')
+      .select('*, pharmacy_locations(*)')
+      .eq('id', pharmacyId)
+      .maybeSingle();
+
+    if (error) {
+      throw new AppError(500, 'DATABASE_ERROR', `Failed to load pharmacy: ${error.message}`);
+    }
+    return data ? this.mapProfile(data as Record<string, unknown>) : null;
   }
 
   async createPharmacyForUser(

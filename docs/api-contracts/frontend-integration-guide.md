@@ -150,7 +150,7 @@ Do **not** call these in production UI without fallback/mocking until Person B m
 | **Medicine Search** | `/medicines` | `GET /api/v1/medicines?q=...`, `GET /api/v1/medicines/:id/availability`, `.../prices` | Public | Planned |
 | **Pharmacy Discovery** | `/pharmacies` | `GET /api/v1/pharmacies?area=...`, `GET /api/v1/pharmacies/:id` | Public | Planned |
 | **Pharmacy Login / Reg** | `/pharmacy/login`, `/register` | `POST /api/v1/auth/login`, `POST /api/v1/pharmacies/register` | Public | Planned |
-| **Pharmacy Dashboard** | `/pharmacy/dashboard` | `GET /api/v1/pharmacies/:id/dashboard` (low stock counts, pending transfers, revenue) | `Bearer` (`pharmacy_staff` of `:id`) | Planned |
+| **Pharmacy Dashboard** | `/pharmacy/dashboard` | `GET /api/v1/pharmacies/:id/dashboard`, `GET /api/v1/pharmacies/me/dashboard` (inventory summary, expiry monitoring, stock alerts, recent movements, verification status) | `Bearer` (owner/staff of `:id` or platform admin) | **Available Now** |
 | **Inventory Management** | `/pharmacy/inventory` | `GET /api/v1/pharmacies/:id/inventory`, `PATCH /api/v1/pharmacies/:id/inventory` | `Bearer` (`pharmacy_staff` of `:id`) | Planned |
 | **Pharmacy Collaboration** | `/collaboration` | `GET /api/v1/collaboration/stock`, `GET/POST /api/v1/collaboration/transfers`, `POST /api/v1/collaboration/transfers/:id/{approve\|reject\|dispatch\|receive\|cancel}` | `Bearer` (authorized pharmacy participant) | **Available Now** |
 | **Intelligence Overview** | `/intelligence` | `GET /api/v1/intelligence/demand/overview`, `/trends`, `/areas`, `/unmet`, `GET /api/v1/pharmacies/me/intelligence/demand` | `Bearer` (authorized pharmacy) | **Available Now** |
