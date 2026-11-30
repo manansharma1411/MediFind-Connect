@@ -2,7 +2,9 @@ import { apiClient } from "./apiClient.ts";
 import { signInWithPassword } from "./supabaseAuthClient.ts";
 import type { ApiError, ApiResponse } from "../types/api.ts";
 import type {
+  BackendOperatingHourEntry,
   BackendPharmacyDashboardDto,
+  BackendPharmacyProfileRecord,
   PharmacyAlertItem,
   PharmacyAlertSummary,
   PharmacyDashboardData,
@@ -12,6 +14,7 @@ import type {
   PharmacySession,
   StockAdjustmentReason,
   StockMovementRecord,
+  UpdatePharmacyProfilePayload,
 } from "../types/pharmacy.ts";
 import {
   PREVIEW_ALERTS,
@@ -34,25 +37,6 @@ export interface ServiceResult<T> {
   notice?: string;
   pagination?: PaginationSummary;
   alertSummary?: PharmacyAlertSummary;
-}
-
-function isPlannedEndpointUnavailable(err: unknown): boolean {
-  if (typeof err !== "object" || err === null) return false;
-  const apiErr = err as Partial<ApiError>;
-  return (
-    apiErr.status === 404 ||
-    apiErr.status === 501 ||
-    apiErr.code === "API_NOT_CONFIGURED" ||
-    apiErr.code === "NETWORK_ERROR"
-  );
-}
-
-function isCancelled(err: unknown): boolean {
-  return (
-    typeof err === "object" &&
-    err !== null &&
-    (err as Partial<ApiError>).code === "REQUEST_CANCELLED"
-  );
 }
 
 function authHeaders(session: PharmacySession): HeadersInit {
@@ -742,6 +726,107 @@ export async function getPharmacyAlerts(
   };
 }
 
+export function canEditPharmacyProfile(role?: string | null): boolean {
+  return (
+    role === "pharmacy_admin" ||
+    role === "owner" ||
+    role === "manager" ||
+    role === "network_admin"
+  );
+}
+
+function formatOperatingHourEntry(entry?: BackendOperatingHourEntry): string {
+  if (!entry) return "";
+  if (entry.isClosed) return "Closed";
+  if (entry.openTime && entry.closeTime) {
+    return `${entry.openTime.slice(0, 5)} - ${entry.closeTime.slice(0, 5)}`;
+  }
+  return "";
+}
+
+function parseHoursRangeToEntry(
+  dayOfWeek: number,
+  rawValue: string
+): BackendOperatingHourEntry | null {
+  const trimmed = rawValue.trim();
+  if (!trimmed) return null;
+  if (/^closed$/i.test(trimmed)) {
+    return {
+      dayOfWeek,
+      openTime: null,
+      closeTime: null,
+      isClosed: true,
+      timezone: "Asia/Kolkata",
+    };
+  }
+  const match = trimmed.match(
+    /^([01]?\d|2[0-3]):([0-5]\d)\s*[-–]\s*([01]?\d|2[0-3]):([0-5]\d)$/
+  );
+  if (!match) return null;
+  const openTime = `${match[1].padStart(2, "0")}:${match[2]}`;
+  const closeTime = `${match[3].padStart(2, "0")}:${match[4]}`;
+  return {
+    dayOfWeek,
+    openTime,
+    closeTime,
+    isClosed: false,
+    timezone: "Asia/Kolkata",
+  };
+}
+
+export function buildOperatingHoursEntries(
+  hours: PharmacyOperatingHours
+): BackendOperatingHourEntry[] | undefined {
+  if (hours.is24x7) return undefined;
+  const entries: BackendOperatingHourEntry[] = [];
+
+  const weekdayEntry = parseHoursRangeToEntry(1, hours.weekdays);
+  if (weekdayEntry) {
+    for (const day of [1, 2, 3, 4, 5]) {
+      entries.push({ ...weekdayEntry, dayOfWeek: day });
+    }
+  }
+  const satEntry = parseHoursRangeToEntry(6, hours.saturday);
+  if (satEntry) entries.push(satEntry);
+  const sunEntry = parseHoursRangeToEntry(0, hours.sunday);
+  if (sunEntry) entries.push(sunEntry);
+
+  return entries.length > 0 ? entries : undefined;
+}
+
+export function mapBackendPharmacyProfile(
+  dto: BackendPharmacyProfileRecord
+): PharmacyProfileData {
+  const entries = Array.isArray(dto.operatingHours) ? dto.operatingHours : [];
+  const weekdayEntry = entries.find((e) => e.dayOfWeek >= 1 && e.dayOfWeek <= 5);
+  const satEntry = entries.find((e) => e.dayOfWeek === 6);
+  const sunEntry = entries.find((e) => e.dayOfWeek === 0);
+
+  return {
+    id: String(dto.id),
+    name: dto.name ?? "",
+    phone: dto.phone ?? "",
+    email: dto.email ?? null,
+    address: dto.location?.address ?? "",
+    area: dto.location?.area ?? "",
+    city: dto.location?.city ?? "",
+    state: dto.location?.state ?? "",
+    pincode: dto.location?.pincode ?? "",
+    licenseNumber: dto.licenseNumber ?? "",
+    isLicensedVerified: dto.isLicensedVerified,
+    isActive: dto.isActive,
+    verificationStatus: (dto.verificationStatus ??
+      "PENDING") as PharmacyProfileData["verificationStatus"],
+    operatingHours: {
+      is24x7: Boolean(dto.is24x7),
+      weekdays: formatOperatingHourEntry(weekdayEntry),
+      saturday: formatOperatingHourEntry(satEntry),
+      sunday: formatOperatingHourEntry(sunEntry),
+    },
+    updatedAt: dto.updatedAt ?? "",
+  };
+}
+
 export async function getPharmacyProfile(
   session: PharmacySession,
   signal?: AbortSignal
@@ -755,33 +840,46 @@ export async function getPharmacyProfile(
     };
   }
 
-  try {
-    const res = await apiClient.get<ApiResponse<PharmacyProfileData>>(
-      `/api/v1/pharmacies/${encodeURIComponent(session.pharmacyId)}`,
-      { headers: authHeaders(session), signal }
-    );
-    return { data: res.data, source: "live" };
-  } catch (err) {
-    if (isCancelled(err) || !isPlannedEndpointUnavailable(err)) {
-      throw err;
-    }
-    return {
-      data: null,
-      source: "unavailable",
-      notice:
-        "Endpoint GET /api/v1/pharmacies/:id is awaiting Person B implementation.",
+  if (!session.accessToken) {
+    const authErr: ApiError = {
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "Authentication required. Please sign in again.",
     };
+    throw authErr;
   }
+
+  if (!session.pharmacyId) {
+    const forbiddenErr: ApiError = {
+      status: 403,
+      code: "FORBIDDEN",
+      message:
+        "This account lacks pharmacy access or staff membership. Please register or link a pharmacy first.",
+    };
+    throw forbiddenErr;
+  }
+
+  const res = await apiClient.get<
+    ApiResponse<{ pharmacy?: BackendPharmacyProfileRecord } | BackendPharmacyProfileRecord>
+  >(`/api/v1/pharmacies/${encodeURIComponent(session.pharmacyId)}`, {
+    headers: authHeaders(session),
+    signal,
+  });
+
+  const raw =
+    res.data && "pharmacy" in res.data && res.data.pharmacy
+      ? res.data.pharmacy
+      : (res.data as BackendPharmacyProfileRecord);
+
+  return {
+    data: mapBackendPharmacyProfile(raw),
+    source: "live",
+  };
 }
 
 export async function updatePharmacyProfile(
   session: PharmacySession,
-  payload: Partial<
-    Pick<
-      PharmacyProfileData,
-      "name" | "phone" | "address" | "area" | "city" | "state" | "pincode"
-    >
-  >,
+  payload: UpdatePharmacyProfilePayload,
   signal?: AbortSignal
 ): Promise<PharmacyProfileData> {
   if (session.isPreviewSession) {
@@ -789,17 +887,80 @@ export async function updatePharmacyProfile(
       status: 501,
       code: "PREVIEW_READ_ONLY",
       message:
-        "Preview Session is read-only. Profile updates require Person B's PATCH /api/v1/pharmacies/:id endpoint.",
+        "Preview Session is read-only. Profile updates require a live authenticated owner or manager session.",
     };
     throw err;
   }
 
-  const res = await apiClient.patch<ApiResponse<PharmacyProfileData>>(
-    `/api/v1/pharmacies/${encodeURIComponent(session.pharmacyId)}`,
-    payload,
+  if (!session.accessToken) {
+    const authErr: ApiError = {
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "Authentication required. Please sign in again.",
+    };
+    throw authErr;
+  }
+
+  if (!session.pharmacyId) {
+    const forbiddenErr: ApiError = {
+      status: 403,
+      code: "FORBIDDEN",
+      message:
+        "This account lacks pharmacy access or staff membership.",
+    };
+    throw forbiddenErr;
+  }
+
+  if (!canEditPharmacyProfile(session.role)) {
+    const forbiddenErr: ApiError = {
+      status: 403,
+      code: "FORBIDDEN",
+      message:
+        "Read-only access: only pharmacy owners and managers can update pharmacy profile details.",
+    };
+    throw forbiddenErr;
+  }
+
+  // Strictly allowlist supported editable fields — never send verificationStatus, isLicensedVerified, ownerUserId, or isActive
+  const sanitizedPayload: UpdatePharmacyProfilePayload = {};
+  if (payload.name !== undefined) sanitizedPayload.name = payload.name.trim();
+  if (payload.phone !== undefined) sanitizedPayload.phone = payload.phone.trim();
+  if (payload.email !== undefined) {
+    sanitizedPayload.email = payload.email ? payload.email.trim() : null;
+  }
+  if (payload.licenseNumber !== undefined) {
+    sanitizedPayload.licenseNumber = payload.licenseNumber
+      ? payload.licenseNumber.trim()
+      : null;
+  }
+  if (payload.is24x7 !== undefined) sanitizedPayload.is24x7 = Boolean(payload.is24x7);
+  if (payload.location) {
+    const loc: NonNullable<UpdatePharmacyProfilePayload["location"]> = {};
+    if (payload.location.address !== undefined) loc.address = payload.location.address.trim();
+    if (payload.location.area !== undefined) loc.area = payload.location.area.trim();
+    if (payload.location.city !== undefined) loc.city = payload.location.city.trim();
+    if (payload.location.state !== undefined) loc.state = payload.location.state.trim();
+    if (payload.location.pincode !== undefined) loc.pincode = payload.location.pincode.trim();
+    sanitizedPayload.location = loc;
+  }
+  if (payload.operatingHours && payload.operatingHours.length > 0) {
+    sanitizedPayload.operatingHours = payload.operatingHours;
+  }
+
+  const res = await apiClient.put<
+    ApiResponse<{ pharmacy?: BackendPharmacyProfileRecord } | BackendPharmacyProfileRecord>
+  >(
+    `/api/v1/pharmacies/${encodeURIComponent(session.pharmacyId)}/profile`,
+    sanitizedPayload,
     { headers: authHeaders(session), signal }
   );
-  return res.data;
+
+  const raw =
+    res.data && "pharmacy" in res.data && res.data.pharmacy
+      ? res.data.pharmacy
+      : (res.data as BackendPharmacyProfileRecord);
+
+  return mapBackendPharmacyProfile(raw);
 }
 
 export async function updateOperatingHours(

@@ -14,7 +14,10 @@ export type StockAdjustmentMode = "add" | "remove" | "correct";
 export type PharmacyUserRole =
   | "pharmacy_staff"
   | "pharmacy_admin"
-  | "network_admin";
+  | "network_admin"
+  | "owner"
+  | "manager"
+  | "dispenser";
 
 export interface PharmacySession {
   accessToken: string;
@@ -206,6 +209,54 @@ export interface PharmacyOperatingHours {
   sunday: string;
 }
 
+export interface BackendOperatingHourEntry {
+  dayOfWeek: number;
+  openTime: string | null;
+  closeTime: string | null;
+  isClosed: boolean;
+  timezone?: string;
+}
+
+export interface BackendPharmacyProfileRecord {
+  id: string;
+  ownerUserId?: string | null;
+  name: string;
+  licenseNumber?: string | null;
+  isLicensedVerified?: boolean;
+  verificationStatus?: "PENDING" | "VERIFIED" | "REJECTED" | "SUSPENDED" | string;
+  phone: string;
+  email?: string | null;
+  isActive?: boolean;
+  is24x7?: boolean;
+  location?: {
+    address?: string;
+    area?: string;
+    city?: string;
+    state?: string;
+    pincode?: string;
+    lat?: number | null;
+    lng?: number | null;
+  } | null;
+  operatingHours?: BackendOperatingHourEntry[] | null;
+  updatedAt?: string;
+}
+
+export interface UpdatePharmacyProfilePayload {
+  name?: string;
+  phone?: string;
+  email?: string | null;
+  licenseNumber?: string | null;
+  is24x7?: boolean;
+  location?: {
+    address?: string;
+    area?: string;
+    city?: string;
+    state?: string;
+    pincode?: string;
+  };
+  operatingHours?: BackendOperatingHourEntry[];
+}
+
 export interface PharmacyProfileData {
   id: string;
   name: string;
@@ -217,7 +268,9 @@ export interface PharmacyProfileData {
   state: string;
   pincode: string;
   licenseNumber: string;
-  verificationStatus: "VERIFIED" | "PENDING" | "SUSPENDED";
+  isLicensedVerified?: boolean;
+  isActive?: boolean;
+  verificationStatus: "VERIFIED" | "PENDING" | "REJECTED" | "SUSPENDED";
   operatingHours: PharmacyOperatingHours;
   updatedAt: string;
 }
