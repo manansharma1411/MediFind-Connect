@@ -113,7 +113,7 @@ List endpoints accept `?page=1&limit=20` (max `limit=100`) and return:
   * `GET / PUT /api/v1/pharmacies/me` — Retrieve / update authorized pharmacy profile.
   * `GET / PUT /api/v1/pharmacies/me/operating-hours` — Retrieve / update IST operating hours.
   * `GET /api/v1/pharmacies/me/dashboard` — Real inventory KPIs and recent movements.
-  * `GET /api/v1/pharmacies/me/alerts` — Configurable alerts (`?nearExpiryDays=30`).
+  * `GET /api/v1/pharmacies/me/alerts` and `GET /api/v1/pharmacies/:id/alerts` — Configurable alerts (`?nearExpiryDays=30`, requires active `pharmacy_staff` membership for `:id`).
   * `GET / POST /api/v1/pharmacies/me/inventory` — Search/filter/paginate or add batch.
   * `GET / PUT /api/v1/pharmacies/me/inventory/:itemId` — View or update batch metadata.
   * `POST /api/v1/pharmacies/me/inventory/:itemId/adjust` — Atomic stock adjustment with audit history.

@@ -327,6 +327,37 @@ paths:
         '200':
           description: Alerts list and summary counts
 
+  /api/v1/pharmacies/{id}/alerts:
+    get:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] Retrieve low-stock, out-of-stock, near-expiry, and expired alerts for pharmacy :id (requires active pharmacy_staff membership)'
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: nearExpiryDays
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 365
+            default: 30
+      responses:
+        '200':
+          description: Alerts list and summary counts
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /api/v1/pharmacies/{id}/inventory:
     get:
       tags:
