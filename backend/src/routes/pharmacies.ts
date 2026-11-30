@@ -113,8 +113,9 @@ export function createPharmacyRouter(options?: {
   router.get('/me/inventory/:itemId/history', controller.getInventoryItemHistory);
   router.get('/me/history', controller.getPharmacyHistory);
 
-  // Authorized Pharmacy Dashboard, History & Inventory by :id (verified pharmacy_staff membership)
+  // Authorized Pharmacy Dashboard, Alerts, History & Inventory by :id (verified pharmacy_staff membership)
   router.get('/:id/dashboard', auth, controller.getDashboardById);
+  router.get('/:id/alerts', auth, controller.getAlertsById);
   router.get('/:id/history', auth, controller.getPharmacyHistoryById);
   router.get('/:id/inventory', auth, controller.listInventoryByPharmacyId);
   router.post('/:id/inventory', auth, controller.addInventoryItemByPharmacyId);

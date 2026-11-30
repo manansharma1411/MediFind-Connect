@@ -448,6 +448,22 @@ export function createPharmacyController(
         next(err);
       }
     },
+
+    getAlertsById: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        const userId = getAuthenticatedUserId(req);
+        const { id } = pharmacyIdParamSchema.parse(req.params);
+        const { nearExpiryDays } = alertsQuerySchema.parse(req.query);
+        const result = await service.getAlertsByPharmacyId(id, userId, nearExpiryDays);
+        res.status(200).json({
+          success: true,
+          data: result,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
   };
 }
 

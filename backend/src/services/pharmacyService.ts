@@ -997,4 +997,20 @@ export class PharmacyService {
     const { dateStr: todayIst } = getIndianTimeParts(now);
     return this.buildAlertsFromItems(items, todayIst, nearExpiryDays);
   }
+
+  async getAlertsByPharmacyId(
+    pharmacyId: string,
+    userId: string,
+    nearExpiryDays = 30,
+    now: Date = new Date()
+  ): Promise<{ alerts: PharmacyAlert[]; summary: Record<string, number> }> {
+    const { pharmacy } = await this.resolveAuthorizedPharmacyById(pharmacyId, userId, [
+      'owner',
+      'manager',
+      'dispenser',
+    ]);
+    const items = await this.repository.listAllInventory(pharmacy.id);
+    const { dateStr: todayIst } = getIndianTimeParts(now);
+    return this.buildAlertsFromItems(items, todayIst, nearExpiryDays);
+  }
 }
