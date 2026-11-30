@@ -20,10 +20,18 @@ import {
   PREVIEW_PHARMACY_PROFILE,
 } from "../mock-data/pharmacyPortalDemo.ts";
 
+export interface PaginationSummary {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
 export interface ServiceResult<T> {
   data: T | null;
   source: "live" | "preview" | "unavailable";
   notice?: string;
+  pagination?: PaginationSummary;
 }
 
 function isPlannedEndpointUnavailable(err: unknown): boolean {
@@ -474,35 +482,154 @@ export async function patchPharmacyInventory(
   };
 }
 
+export interface StockHistoryQuery {
+  q?: string;
+  movementType?: string;
+  reason?: string;
+  medicineId?: string;
+  from?: string;
+  to?: string;
+  sortOrder?: "asc" | "desc";
+  page?: number;
+  limit?: number;
+}
+
+interface BackendStockMovementItem {
+  id: number | string;
+  inventoryId?: string;
+  pharmacyId: string;
+  medicineId: string;
+  medicineName?: string | null;
+  movementType: string | null;
+  quantityChanged?: number;
+  deltaQuantity?: number;
+  previousQuantity: number | null;
+  newQuantity?: number;
+  resultingQuantity?: number;
+  reason: string;
+  actorName?: string | null;
+  actorId?: string | null;
+  notes?: string | null;
+  createdAt: string;
+}
+
+function mapStockMovementItem(m: BackendStockMovementItem): StockMovementRecord {
+  return {
+    id: String(m.id),
+    pharmacyId: m.pharmacyId,
+    medicineId: m.medicineId,
+    medicineName: m.medicineName || m.medicineId,
+    movementType: (m.movementType ?? "ADJUSTMENT") as StockMovementRecord["movementType"],
+    quantityChanged: m.quantityChanged ?? m.deltaQuantity ?? 0,
+    previousQuantity: m.previousQuantity ?? 0,
+    newQuantity: m.newQuantity ?? m.resultingQuantity ?? 0,
+    reason: m.reason as StockAdjustmentReason,
+    notes: m.notes ?? null,
+    actorName: m.actorName || m.actorId || "Pharmacy Staff",
+    createdAt: m.createdAt,
+  };
+}
+
 export async function getStockHistory(
   session: PharmacySession,
+  query: StockHistoryQuery = {},
   signal?: AbortSignal
 ): Promise<ServiceResult<StockMovementRecord[]>> {
+  const page = query.page ?? 1;
+  const limit = query.limit ?? 20;
+
   if (session.isPreviewSession) {
+    const q = query.q?.trim().toLowerCase() ?? "";
+    const filtered = PREVIEW_MOVEMENTS.filter((r) => {
+      const matchesQ =
+        !q ||
+        r.medicineName.toLowerCase().includes(q) ||
+        r.actorName.toLowerCase().includes(q) ||
+        r.reason.toLowerCase().includes(q);
+      const matchesType =
+        !query.movementType ||
+        query.movementType === "all" ||
+        query.movementType === "ALL" ||
+        r.movementType === query.movementType;
+      return matchesQ && matchesType;
+    });
+    const total = filtered.length;
+    const totalPages = total > 0 ? Math.ceil(total / limit) : 0;
+    const start = (page - 1) * limit;
     return {
-      data: PREVIEW_MOVEMENTS,
+      data: filtered.slice(start, start + limit),
       source: "preview",
       notice: "Preview Session active. Showing sample stock movement history.",
+      pagination: { page, limit, total, totalPages },
     };
   }
 
-  try {
-    const res = await apiClient.get<ApiResponse<StockMovementRecord[]>>(
-      `/api/v1/pharmacies/${encodeURIComponent(session.pharmacyId)}/inventory/history`,
-      { headers: authHeaders(session), signal }
-    );
-    return { data: res.data, source: "live" };
-  } catch (err) {
-    if (isCancelled(err) || !isPlannedEndpointUnavailable(err)) {
-      throw err;
-    }
-    return {
-      data: null,
-      source: "unavailable",
-      notice:
-        "Endpoint GET /api/v1/pharmacies/:id/inventory/history is awaiting Person B implementation.",
+  if (!session.accessToken) {
+    const authErr: ApiError = {
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "Authentication required. Please sign in again.",
     };
+    throw authErr;
   }
+
+  if (!session.pharmacyId) {
+    const forbiddenErr: ApiError = {
+      status: 403,
+      code: "FORBIDDEN",
+      message:
+        "This account lacks pharmacy access or staff membership. Please register or link a pharmacy first.",
+    };
+    throw forbiddenErr;
+  }
+
+  const qs = new URLSearchParams();
+  if (query.q?.trim()) qs.set("q", query.q.trim());
+  if (
+    query.movementType &&
+    query.movementType !== "all" &&
+    query.movementType !== "ALL"
+  ) {
+    qs.set("movementType", query.movementType);
+  }
+  if (query.reason && query.reason !== "all" && query.reason !== "ALL") {
+    qs.set("reason", query.reason);
+  }
+  if (query.medicineId?.trim()) qs.set("medicineId", query.medicineId.trim());
+  if (query.from?.trim()) qs.set("from", query.from.trim());
+  if (query.to?.trim()) qs.set("to", query.to.trim());
+  if (query.sortOrder) qs.set("sortOrder", query.sortOrder);
+  qs.set("page", String(page));
+  qs.set("limit", String(limit));
+
+  const res = await apiClient.get<
+    ApiResponse<{
+      items?: BackendStockMovementItem[] | null;
+      pagination?: {
+        page?: number;
+        limit?: number;
+        total?: number;
+        totalPages?: number;
+      } | null;
+    }>
+  >(`/api/v1/pharmacies/me/history?${qs.toString()}`, {
+    headers: authHeaders(session),
+    signal,
+  });
+
+  const rawItems = Array.isArray(res.data?.items) ? res.data.items : [];
+  const rawPag = res.data?.pagination;
+
+  return {
+    data: rawItems.map(mapStockMovementItem),
+    source: "live",
+    pagination: {
+      page: rawPag?.page ?? page,
+      limit: rawPag?.limit ?? limit,
+      total: rawPag?.total ?? rawItems.length,
+      totalPages: rawPag?.totalPages ?? (rawItems.length > 0 ? 1 : 0),
+    },
+  };
 }
 
 export async function getPharmacyAlerts(
