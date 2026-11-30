@@ -51,9 +51,17 @@ export interface PharmacyLocation {
   city: string;
   state: string;
   pincode: string;
-  lat: number;
-  lng: number;
-  distanceKm?: number;
+  lat: number | null;
+  lng: number | null;
+  distanceKm?: number | null;
+}
+
+export interface PublicPharmacyOperatingHour {
+  dayOfWeek: number;
+  openTime: string | null;
+  closeTime: string | null;
+  isClosed: boolean;
+  timezone?: string;
 }
 
 export interface PublicPharmacy {
@@ -63,8 +71,11 @@ export interface PublicPharmacy {
   phone: string;
   isActive: boolean;
   is24x7: boolean;
+  operatingHours?: PublicPharmacyOperatingHour[] | null;
   operatingHoursLabel?: string | null;
   isOpenNow?: boolean | null;
+  verificationStatus?: string;
+  isLicensedVerified?: boolean;
   tier: PharmacyTier;
   updatedAt: string;
 }

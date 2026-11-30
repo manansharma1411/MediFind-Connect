@@ -257,7 +257,10 @@ export function getDemoAvailabilityForMedicine(
   return rows.map((row) => {
     const pharm = DEMO_PHARMACIES.find((p) => p.id === row.pharmacyId);
     const distanceKm =
-      userCoords && pharm
+      userCoords &&
+      pharm &&
+      typeof pharm.location.lat === "number" &&
+      typeof pharm.location.lng === "number"
         ? calculateDistanceKm(
             userCoords.lat,
             userCoords.lng,
