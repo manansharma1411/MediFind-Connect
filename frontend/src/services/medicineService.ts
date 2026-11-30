@@ -6,13 +6,12 @@ import type {
   MedicineSearchResult,
   PaginatedData,
   PublicPharmacy,
+  PublicPharmacyOperatingHour,
 } from "../types/medicine.ts";
 import {
   DEMO_MEDICINES,
-  DEMO_PHARMACIES,
   getDemoAvailabilityForMedicine,
 } from "../mock-data/discoveryDemo.ts";
-import { calculateDistanceKm } from "../lib/medicineUtils.ts";
 
 function isPlannedEndpointUnavailable(err: unknown): boolean {
   if (typeof err !== "object" || err === null) return false;
@@ -216,86 +215,198 @@ export async function getMedicinePrices(
   }
 }
 
-/**
- * Public GET /api/v1/pharmacies is marked [PLANNED] in docs/api-contracts/openapi.yaml
- * (and currently rejects unauthenticated requests with 401 on the deployed backend).
- * Flip to true once Person B deploys the public unauthenticated directory endpoint.
- */
-const PUBLIC_PHARMACY_DIRECTORY_LIVE = false;
+interface BackendPublicPharmacyRecord {
+  id: string;
+  name: string;
+  phone?: string | null;
+  address?: string | null;
+  area?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  distanceKm?: number | null;
+  isActive?: boolean;
+  is24x7?: boolean;
+  operatingHours?: PublicPharmacyOperatingHour[] | null;
+  operatingHoursLabel?: string | null;
+  isOpenNow?: boolean | null;
+  verificationStatus?: string;
+  isLicensedVerified?: boolean;
+  tier?: PublicPharmacy["tier"];
+  updatedAt?: string;
+  location?: {
+    address?: string | null;
+    area?: string | null;
+    city?: string | null;
+    state?: string | null;
+    pincode?: string | null;
+    lat?: number | null;
+    lng?: number | null;
+    distanceKm?: number | null;
+  } | null;
+}
+
+function formatPublicOperatingHoursLabel(
+  is24x7: boolean,
+  explicitLabel?: string | null,
+  entries?: PublicPharmacyOperatingHour[] | null
+): string | null {
+  if (explicitLabel) return explicitLabel;
+  if (is24x7) return "Open 24 Hours";
+  if (!Array.isArray(entries) || entries.length === 0) return null;
+
+  const openEntry = entries.find(
+    (e) => !e.isClosed && e.openTime && e.closeTime
+  );
+  if (openEntry?.openTime && openEntry?.closeTime) {
+    return `${openEntry.openTime.slice(0, 5)} - ${openEntry.closeTime.slice(0, 5)}`;
+  }
+  return null;
+}
+
+export function mapBackendPublicPharmacy(
+  raw: BackendPublicPharmacyRecord
+): PublicPharmacy {
+  const loc = raw.location;
+  const lat =
+    typeof loc?.lat === "number"
+      ? loc.lat
+      : typeof raw.lat === "number"
+        ? raw.lat
+        : null;
+  const lng =
+    typeof loc?.lng === "number"
+      ? loc.lng
+      : typeof raw.lng === "number"
+        ? raw.lng
+        : null;
+  const distanceKm =
+    typeof loc?.distanceKm === "number"
+      ? loc.distanceKm
+      : typeof raw.distanceKm === "number"
+        ? raw.distanceKm
+        : null;
+
+  const is24x7 = Boolean(raw.is24x7);
+
+  return {
+    id: String(raw.id),
+    name: raw.name ?? "",
+    phone: raw.phone ?? "",
+    isActive: raw.isActive ?? true,
+    is24x7,
+    operatingHours: Array.isArray(raw.operatingHours)
+      ? raw.operatingHours
+      : null,
+    operatingHoursLabel: formatPublicOperatingHoursLabel(
+      is24x7,
+      raw.operatingHoursLabel,
+      raw.operatingHours
+    ),
+    isOpenNow: raw.isOpenNow ?? null,
+    verificationStatus: raw.verificationStatus,
+    isLicensedVerified: raw.isLicensedVerified,
+    tier: raw.tier ?? "standard",
+    updatedAt: raw.updatedAt ?? "",
+    location: {
+      address: loc?.address ?? raw.address ?? "",
+      area: loc?.area ?? raw.area ?? "",
+      city: loc?.city ?? raw.city ?? "",
+      state: loc?.state ?? raw.state ?? "",
+      pincode: loc?.pincode ?? raw.pincode ?? "",
+      lat,
+      lng,
+      distanceKm,
+    },
+  };
+}
+
+export interface ListPublicPharmaciesParams {
+  search?: string;
+  city?: string;
+  area?: string;
+  pincode?: string;
+  is24x7?: boolean;
+  coords?: { lat: number; lng: number } | null;
+  radiusKm?: number;
+  page?: number;
+  limit?: number;
+}
 
 export async function listPublicPharmacies(
-  params: {
-    area?: string;
-    is24x7?: boolean;
-    coords?: { lat: number; lng: number } | null;
-    page?: number;
-    limit?: number;
-  },
+  params: ListPublicPharmaciesParams = {},
   signal?: AbortSignal
 ): Promise<{
   items: PublicPharmacy[];
   pagination: { page: number; limit: number; total: number; totalPages: number };
-  source: "live" | "demo";
+  source: "live";
 }> {
-  const { area, is24x7, coords, page = 1, limit = 20 } = params;
+  const {
+    search,
+    city,
+    area,
+    pincode,
+    is24x7,
+    coords,
+    radiusKm,
+    page = 1,
+    limit = 20,
+  } = params;
+
   const qs = new URLSearchParams();
+  if (search?.trim()) qs.set("search", search.trim());
+  if (city?.trim()) qs.set("city", city.trim());
   if (area && area !== "all") qs.set("area", area);
+  if (pincode?.trim()) qs.set("pincode", pincode.trim());
   if (typeof is24x7 === "boolean") qs.set("is24x7", String(is24x7));
+  if (coords) {
+    qs.set("lat", String(coords.lat));
+    qs.set("lng", String(coords.lng));
+    if (typeof radiusKm === "number" && radiusKm > 0) {
+      qs.set("radiusKm", String(radiusKm));
+    }
+  }
   qs.set("page", String(page));
   qs.set("limit", String(limit));
 
-  if (PUBLIC_PHARMACY_DIRECTORY_LIVE) {
-    try {
-      const res = await apiClient.get<ApiResponse<PaginatedData<PublicPharmacy>>>(
-        `/api/v1/pharmacies?${qs.toString()}`,
-        { signal }
-      );
-      return {
-        items: res.data.items,
-        pagination: res.data.pagination,
-        source: "live",
-      };
-    } catch (err) {
-      if (isCancelledError(err) || !isPlannedEndpointUnavailable(err)) {
-        throw err;
-      }
-    }
-  } else if (signal?.aborted) {
-    const abortErr: ApiError = {
-      status: 0,
-      code: "REQUEST_CANCELLED",
-      message: "Request was cancelled.",
-    };
-    throw abortErr;
+  const res = await apiClient.get<
+    ApiResponse<{
+      items?: BackendPublicPharmacyRecord[] | null;
+      pagination?: {
+        page?: number;
+        limit?: number;
+        total?: number;
+        totalPages?: number;
+      } | null;
+    }>
+  >(`/api/v1/pharmacies?${qs.toString()}`, { signal });
+
+  const rawItems = Array.isArray(res.data?.items) ? res.data.items : [];
+  const mapped = rawItems.map(mapBackendPublicPharmacy);
+
+  if (coords) {
+    mapped.sort((a, b) => {
+      const da = a.location.distanceKm;
+      const db = b.location.distanceKm;
+      if (typeof da === "number" && typeof db === "number") return da - db;
+      if (typeof da === "number") return -1;
+      if (typeof db === "number") return 1;
+      return 0;
+    });
   }
 
-  const filtered = DEMO_PHARMACIES.filter((p) => {
-    if (area && area !== "all" && p.location.area !== area) return false;
-    if (is24x7 && !p.is24x7) return false;
-    return true;
-  }).map((p) => ({
-    ...p,
-    location: {
-      ...p.location,
-      distanceKm: coords
-        ? calculateDistanceKm(
-            coords.lat,
-            coords.lng,
-            p.location.lat,
-            p.location.lng
-          )
-        : undefined,
-    },
-  }));
+  const rawPag = res.data?.pagination;
 
   return {
-    items: filtered,
+    items: mapped,
     pagination: {
-      page: 1,
-      limit,
-      total: filtered.length,
-      totalPages: 1,
+      page: rawPag?.page ?? page,
+      limit: rawPag?.limit ?? limit,
+      total: rawPag?.total ?? mapped.length,
+      totalPages: rawPag?.totalPages ?? (mapped.length > 0 ? 1 : 0),
     },
-    source: "demo",
+    source: "live",
   };
 }

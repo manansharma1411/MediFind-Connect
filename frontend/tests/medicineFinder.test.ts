@@ -227,26 +227,132 @@ test("calculateDistanceKm, mapStockStatusToBadge, and stale timestamp helpers wo
   assert.equal(formatLastUpdated(freshIso, now), "10 mins ago");
 });
 
-test("listPublicPharmacies filters by 24x7 and computes distance without making a failing live request", async () => {
+test("listPublicPharmacies calls public GET /api/v1/pharmacies, maps live records, preserves null coords, and propagates errors", async () => {
   const originalFetch = globalThis.fetch;
-  let fetchCalls = 0;
-  globalThis.fetch = async () => {
-    fetchCalls += 1;
-    return new Response(null, { status: 401 });
-  };
+  const prevBase = process.env.NEXT_PUBLIC_API_BASE_URL;
+  process.env.NEXT_PUBLIC_API_BASE_URL = "https://example.test";
 
   try {
+    let requestedUrl = "";
+    let authHeader: string | null = null;
+
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      requestedUrl = typeof input === "string" ? input : input.toString();
+      authHeader = new Headers(init?.headers).get("Authorization");
+
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            items: [
+              {
+                id: "ph-far",
+                name: "City Meds",
+                phone: "+91-9000000001",
+                is24x7: true,
+                verificationStatus: "VERIFIED",
+                isLicensedVerified: true,
+                location: {
+                  address: "10 Link Road",
+                  area: "Arera Colony",
+                  city: "Bhopal",
+                  state: "Madhya Pradesh",
+                  pincode: "462016",
+                  lat: null,
+                  lng: null,
+                },
+                distanceKm: 4.5,
+              },
+              {
+                id: "ph-near",
+                name: "CarePlus Pharmacy",
+                phone: "+91-9000000002",
+                is24x7: true,
+                verificationStatus: "VERIFIED",
+                isLicensedVerified: true,
+                address: "22 MP Nagar",
+                area: "MP Nagar Zone-I",
+                city: "Bhopal",
+                state: "Madhya Pradesh",
+                pincode: "462011",
+                lat: 23.2323,
+                lng: 77.4332,
+                distanceKm: 1.2,
+              },
+            ],
+            pagination: { page: 1, limit: 20, total: 2, totalPages: 1 },
+          },
+          timestamp: "2026-11-30T10:00:00Z",
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
     const res = await listPublicPharmacies({
+      search: "Care",
+      city: "Bhopal",
+      area: "MP Nagar Zone-I",
+      pincode: "462011",
       is24x7: true,
       coords: { lat: 23.2323, lng: 77.4332 },
+      radiusKm: 10,
+      page: 1,
+      limit: 20,
     });
-    assert.equal(fetchCalls, 0);
-    assert.equal(res.source, "demo");
-    assert.ok(res.items.length >= 1);
-    assert.ok(res.items.every((p) => p.is24x7));
-    assert.equal(typeof res.items[0]?.location.distanceKm, "number");
+
+    assert.equal(authHeader, null);
+    assert.ok(requestedUrl.startsWith("https://example.test/api/v1/pharmacies?"));
+    assert.ok(requestedUrl.includes("search=Care"));
+    assert.ok(requestedUrl.includes("city=Bhopal"));
+    assert.ok(requestedUrl.includes("area=MP+Nagar+Zone-I"));
+    assert.ok(requestedUrl.includes("pincode=462011"));
+    assert.ok(requestedUrl.includes("is24x7=true"));
+    assert.ok(requestedUrl.includes("lat=23.2323"));
+    assert.ok(requestedUrl.includes("lng=77.4332"));
+    assert.ok(requestedUrl.includes("radiusKm=10"));
+    assert.equal(res.source, "live");
+    assert.equal(res.items.length, 2);
+    // Nearest-first ordering using distanceKm
+    assert.equal(res.items[0]?.id, "ph-near");
+    assert.equal(res.items[0]?.location.distanceKm, 1.2);
+    assert.equal(res.items[1]?.id, "ph-far");
+    assert.equal(res.items[1]?.location.lat, null);
+    assert.equal(res.items[1]?.location.lng, null);
+    assert.deepEqual(res.pagination, { page: 1, limit: 20, total: 2, totalPages: 1 });
+
+    // Empty response returns [] without demo fallback
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: { items: [], pagination: { page: 1, limit: 20, total: 0, totalPages: 0 } },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    const emptyRes = await listPublicPharmacies({ page: 1, limit: 20 });
+    assert.deepEqual(emptyRes.items, []);
+    assert.equal(emptyRes.source, "live");
+
+    // 500 error propagates cleanly instead of falling back to demo data
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          success: false,
+          error: { code: "INTERNAL_ERROR", message: "Directory down" },
+        }),
+        { status: 500, headers: { "content-type": "application/json" } }
+      );
+    await assert.rejects(
+      () => listPublicPharmacies({ page: 1, limit: 20 }),
+      (err: { status?: number }) => err.status === 500
+    );
   } finally {
     globalThis.fetch = originalFetch;
+    if (prevBase === undefined) {
+      delete process.env.NEXT_PUBLIC_API_BASE_URL;
+    } else {
+      process.env.NEXT_PUBLIC_API_BASE_URL = prevBase;
+    }
   }
 });
 
