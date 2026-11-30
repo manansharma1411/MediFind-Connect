@@ -10,12 +10,15 @@ import {
   validateAddMedicineForm,
 } from "../src/lib/pharmacyUtils.ts";
 import {
+  buildOperatingHoursEntries,
+  canEditPharmacyProfile,
   getPharmacyAlerts,
   getPharmacyDashboard,
   getPharmacyInventory,
   getPharmacyProfile,
   getStockHistory,
   patchPharmacyInventory,
+  updatePharmacyProfile,
 } from "../src/services/pharmacyService.ts";
 import type {
   PharmacyInventoryItem,
@@ -849,6 +852,217 @@ test("getPharmacyAlerts and filterPharmacyAlerts handle /alerts?nearExpiryDays=3
         );
       await assert.rejects(
         () => getPharmacyAlerts(baseSession),
+        (err: { status?: number }) => err.status === status
+      );
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevBase === undefined) {
+      delete process.env.NEXT_PUBLIC_API_BASE_URL;
+    } else {
+      process.env.NEXT_PUBLIC_API_BASE_URL = prevBase;
+    }
+  }
+});
+
+test("getPharmacyProfile & updatePharmacyProfile integrate GET /:id and PUT /:id/profile, enforce dispenser read-only, strip protected fields, and handle 400/401/403/404/500", async () => {
+  assert.equal(canEditPharmacyProfile("owner"), true);
+  assert.equal(canEditPharmacyProfile("manager"), true);
+  assert.equal(canEditPharmacyProfile("pharmacy_admin"), true);
+  assert.equal(canEditPharmacyProfile("dispenser"), false);
+  assert.equal(canEditPharmacyProfile("pharmacy_staff"), false);
+
+  const ownerSession: PharmacySession = {
+    accessToken: "supa-jwt-prof",
+    userId: "user-1",
+    email: "owner@careplus.test",
+    displayName: "Owner",
+    role: "owner",
+    pharmacyId: "pharm-42",
+    pharmacyName: "CarePlus Pharmacy",
+    isPreviewSession: false,
+  };
+
+  await assert.rejects(
+    () => getPharmacyProfile({ ...ownerSession, accessToken: "" }),
+    (err: { status?: number }) => err.status === 401
+  );
+
+  await assert.rejects(
+    () => getPharmacyProfile({ ...ownerSession, pharmacyId: "" }),
+    (err: { status?: number }) => err.status === 403
+  );
+
+  // Dispenser cannot update profile
+  await assert.rejects(
+    () =>
+      updatePharmacyProfile(
+        { ...ownerSession, role: "dispenser" },
+        { name: "Blocked Edit" }
+      ),
+    (err: { status?: number }) => err.status === 403
+  );
+
+  const originalFetch = globalThis.fetch;
+  const prevBase = process.env.NEXT_PUBLIC_API_BASE_URL;
+  process.env.NEXT_PUBLIC_API_BASE_URL = "https://example.test";
+
+  try {
+    let lastMethod: string | undefined;
+    let lastUrl = "";
+    let lastAuth: string | null = null;
+    let lastBody: Record<string, unknown> | null = null;
+
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      lastUrl = typeof input === "string" ? input : input.toString();
+      lastMethod = init?.method ?? "GET";
+      lastAuth = new Headers(init?.headers).get("Authorization");
+      lastBody = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
+
+      if (lastMethod === "GET" && lastUrl === "https://example.test/api/v1/pharmacies/pharm-42") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              pharmacy: {
+                id: "pharm-42",
+                ownerUserId: "user-1",
+                name: "CarePlus Pharmacy",
+                licenseNumber: "MP-BH-2026-001",
+                isLicensedVerified: false,
+                verificationStatus: "PENDING",
+                phone: "+91-9876543210",
+                email: "careplus@example.com",
+                isActive: true,
+                is24x7: false,
+                location: {
+                  address: "12 MG Road",
+                  area: "Arera Colony",
+                  city: "Bhopal",
+                  state: "Madhya Pradesh",
+                  pincode: "462016",
+                  lat: null,
+                  lng: null,
+                },
+                operatingHours: [
+                  { dayOfWeek: 1, openTime: "08:00:00", closeTime: "22:00:00", isClosed: false },
+                  { dayOfWeek: 6, openTime: "09:00:00", closeTime: "21:00:00", isClosed: false },
+                  { dayOfWeek: 0, openTime: null, closeTime: null, isClosed: true },
+                ],
+              },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      if (
+        lastMethod === "PUT" &&
+        lastUrl === "https://example.test/api/v1/pharmacies/pharm-42/profile"
+      ) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              pharmacy: {
+                id: "pharm-42",
+                ownerUserId: "user-1",
+                name: "CarePlus Pharmacy Updated",
+                licenseNumber: "MP-BH-2026-001",
+                isLicensedVerified: false,
+                verificationStatus: "PENDING",
+                phone: "+91-9876543211",
+                email: "careplus@example.com",
+                isActive: true,
+                is24x7: false,
+                location: {
+                  address: "14 MG Road",
+                  area: "Arera Colony",
+                  city: "Bhopal",
+                  state: "Madhya Pradesh",
+                  pincode: "462016",
+                  lat: null,
+                  lng: null,
+                },
+                operatingHours: [
+                  { dayOfWeek: 1, openTime: "08:00:00", closeTime: "22:00:00", isClosed: false },
+                ],
+              },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      return new Response(null, { status: 404 });
+    };
+
+    const loaded = await getPharmacyProfile(ownerSession);
+    assert.equal(lastAuth, "Bearer supa-jwt-prof");
+    assert.equal(loaded.source, "live");
+    assert.equal(loaded.data?.name, "CarePlus Pharmacy");
+    assert.equal(loaded.data?.verificationStatus, "PENDING");
+    assert.equal(loaded.data?.isLicensedVerified, false);
+    assert.equal(loaded.data?.address, "12 MG Road");
+    assert.equal(loaded.data?.operatingHours.weekdays, "08:00 - 22:00");
+    assert.equal(loaded.data?.operatingHours.saturday, "09:00 - 21:00");
+    assert.equal(loaded.data?.operatingHours.sunday, "Closed");
+
+    const entries = buildOperatingHoursEntries({
+      is24x7: false,
+      weekdays: "08:00 - 22:00",
+      saturday: "09:00 - 21:00",
+      sunday: "Closed",
+    });
+    assert.equal(entries?.length, 7);
+
+    // Attempt to pass protected fields — they must be stripped before PUT
+    const dirtyPayload = {
+      name: "CarePlus Pharmacy Updated",
+      phone: "+91-9876543211",
+      location: { address: "14 MG Road", pincode: "462016" },
+      operatingHours: entries,
+      verificationStatus: "VERIFIED",
+      isLicensedVerified: true,
+      ownerUserId: "attacker",
+      isActive: false,
+    };
+
+    const updated = await updatePharmacyProfile(
+      ownerSession,
+      dirtyPayload as Parameters<typeof updatePharmacyProfile>[1]
+    );
+    assert.equal(lastMethod, "PUT");
+    assert.equal(lastUrl, "https://example.test/api/v1/pharmacies/pharm-42/profile");
+    assert.equal(lastAuth, "Bearer supa-jwt-prof");
+    assert.ok(lastBody);
+    assert.equal("verificationStatus" in lastBody, false);
+    assert.equal("isLicensedVerified" in lastBody, false);
+    assert.equal("ownerUserId" in lastBody, false);
+    assert.equal("isActive" in lastBody, false);
+    assert.equal(updated.name, "CarePlus Pharmacy Updated");
+
+    // Refresh via GET after update
+    const refreshed = await getPharmacyProfile(ownerSession);
+    assert.equal(lastMethod, "GET");
+    assert.ok(refreshed.data);
+
+    // 400, 401, 403, 404, 500 propagate cleanly
+    for (const status of [400, 401, 403, 404, 500]) {
+      globalThis.fetch = async () =>
+        new Response(
+          JSON.stringify({
+            success: false,
+            error: { code: `ERR_${status}`, message: `Error ${status}` },
+          }),
+          { status, headers: { "content-type": "application/json" } }
+        );
+      await assert.rejects(
+        () => getPharmacyProfile(ownerSession),
+        (err: { status?: number }) => err.status === status
+      );
+      await assert.rejects(
+        () => updatePharmacyProfile(ownerSession, { name: "Test" }),
         (err: { status?: number }) => err.status === status
       );
     }
