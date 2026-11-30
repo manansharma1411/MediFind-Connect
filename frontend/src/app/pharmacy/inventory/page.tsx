@@ -78,6 +78,7 @@ export default function PharmacyInventoryPage() {
   const [notice, setNotice] = useState<string | undefined>();
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
 
   const [filters, setFilters] = useState<InventoryFilterOptions>({
     query: "",
@@ -103,14 +104,35 @@ export default function PharmacyInventoryPage() {
         setSource(res.source);
         setNotice(res.notice);
         setError(null);
+        setErrorStatus(null);
       } catch (err) {
         const apiErr = err as Partial<ApiError>;
-        if (apiErr.code === "REQUEST_CANCELLED") return;
+        if (apiErr.code === "REQUEST_CANCELLED" || controller.signal.aborted) {
+          return;
+        }
         if (apiErr.status === 401) {
           logout();
           return;
         }
-        setError(apiErr.message || "Failed to load pharmacy inventory.");
+        setItems([]);
+        setErrorStatus(apiErr.status ?? null);
+        if (apiErr.status === 403) {
+          setError(
+            apiErr.message ||
+              "Your account lacks pharmacy access or staff membership to view this inventory."
+          );
+        } else if (apiErr.status === 404) {
+          setError(
+            apiErr.message || "Pharmacy or inventory resource was not found."
+          );
+        } else if (apiErr.status && apiErr.status >= 500) {
+          setError(
+            apiErr.message ||
+              "A backend server error occurred while loading pharmacy inventory."
+          );
+        } else {
+          setError(apiErr.message || "Failed to load pharmacy inventory.");
+        }
       } finally {
         if (!controller.signal.aborted) {
           setIsLoading(false);
@@ -243,11 +265,22 @@ export default function PharmacyInventoryPage() {
       {isLoading ? (
         <LoadingSkeleton rows={4} />
       ) : error ? (
-        <ErrorState title="Unable to load inventory" description={error} />
-      ) : source === "unavailable" ? (
+        <ErrorState
+          title={
+            errorStatus === 403
+              ? "Pharmacy Access Denied (403)"
+              : errorStatus === 404
+                ? "Inventory Not Found (404)"
+                : errorStatus && errorStatus >= 500
+                  ? "Backend Error (500)"
+                  : "Unable to load inventory"
+          }
+          description={error}
+        />
+      ) : items.length === 0 ? (
         <EmptyState
-          title="Inventory endpoint unavailable"
-          description="GET /api/v1/pharmacies/:id/inventory is awaiting Person B implementation."
+          title="No inventory items yet"
+          description="Your pharmacy inventory is currently empty. Use Add Medicine above to add your first batch."
         />
       ) : pagedItems.length === 0 ? (
         <EmptyState
