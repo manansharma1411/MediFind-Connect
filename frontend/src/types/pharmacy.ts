@@ -80,11 +80,95 @@ export interface PharmacyAlertItem {
   createdAt: string;
 }
 
+export interface PharmacyDashboardVerificationInfo {
+  id: string;
+  name: string;
+  verificationStatus: "PENDING" | "VERIFIED" | "REJECTED" | "SUSPENDED" | string;
+  isLicensedVerified: boolean;
+  isActive: boolean;
+}
+
+export interface PharmacyDashboardExpiryItem {
+  inventoryItemId: string;
+  medicineId: string;
+  medicineName: string;
+  batchNumber: string;
+  quantityAvailable: number;
+  expiryDate: string;
+  daysToExpiry: number;
+  isExpired?: boolean;
+}
+
+export interface BackendPharmacyDashboardDto {
+  pharmacy: PharmacyDashboardVerificationInfo;
+  metrics: {
+    totalItems: number;
+    totalActiveItems: number;
+    totalUnitsAvailable: number;
+    distinctMedicines: number;
+    availableItems: number;
+    lowStockCount: number;
+    outOfStockCount: number;
+    expiringSoonCount: number;
+    expiredCount: number;
+  };
+  expiryMonitoring: {
+    warningWindowDays: number;
+    approachingExpiry: PharmacyDashboardExpiryItem[];
+    expiredItems: PharmacyDashboardExpiryItem[];
+  };
+  alerts: {
+    items: Array<{
+      id: string;
+      type: PharmacyAlertType;
+      severity: "CRITICAL" | "WARNING";
+      inventoryItemId: string;
+      medicineId: string;
+      medicineName: string;
+      batchNumber: string;
+      quantityAvailable: number;
+      reorderThreshold: number;
+      expiryDate: string;
+      daysToExpiry: number;
+      message: string;
+    }>;
+    summary: {
+      total: number;
+      expired: number;
+      nearExpiry: number;
+      outOfStock: number;
+      lowStock: number;
+    };
+  };
+  recentMovements: Array<{
+    id: number | string;
+    inventoryId: string;
+    pharmacyId: string;
+    medicineId: string;
+    medicineName?: string;
+    movementType: string | null;
+    deltaQuantity: number;
+    previousQuantity: number | null;
+    resultingQuantity: number;
+    reason: string;
+    actorId: string | null;
+    notes: string | null;
+    createdAt: string;
+  }>;
+}
+
 export interface PharmacyDashboardData {
+  pharmacy?: PharmacyDashboardVerificationInfo;
   totalItems: number;
+  totalActiveItems?: number;
+  totalUnitsAvailable?: number;
+  distinctMedicines?: number;
   lowStockCount: number;
   outOfStockCount: number;
+  expiringSoonCount?: number;
+  expiredCount?: number;
   expiringCount: number;
+  warningWindowDays?: number;
   statusDistribution: {
     inStock: number;
     lowStock: number;
@@ -94,6 +178,8 @@ export interface PharmacyDashboardData {
   recentActivity: StockMovementRecord[];
   lowStockItems: PharmacyInventoryItem[];
   expiringItems: PharmacyInventoryItem[];
+  approachingExpiryItems?: PharmacyDashboardExpiryItem[];
+  expiredExpiryItems?: PharmacyDashboardExpiryItem[];
 }
 
 export interface PharmacyOperatingHours {

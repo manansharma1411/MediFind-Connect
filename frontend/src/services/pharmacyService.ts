@@ -2,6 +2,7 @@ import { apiClient } from "./apiClient.ts";
 import { signInWithPassword } from "./supabaseAuthClient.ts";
 import type { ApiError, ApiResponse } from "../types/api.ts";
 import type {
+  BackendPharmacyDashboardDto,
   PharmacyAlertItem,
   PharmacyDashboardData,
   PharmacyInventoryItem,
@@ -165,6 +166,126 @@ export async function registerPharmacy(
   return res.data;
 }
 
+function mapAlertToDashboardInventoryItem(
+  alert: BackendPharmacyDashboardDto["alerts"]["items"][number]
+): PharmacyInventoryItem {
+  return {
+    id: alert.inventoryItemId,
+    pharmacyId: "",
+    medicineId: alert.medicineId,
+    medicineName: alert.medicineName,
+    brandName: alert.medicineName,
+    strength: "",
+    form: "Tablet",
+    packSize: "",
+    batchNumber: alert.batchNumber || null,
+    expiryDate: alert.expiryDate,
+    quantityAvailable: alert.quantityAvailable,
+    quantityReserved: 0,
+    mrp: 0,
+    sellingPrice: 0,
+    reorderThreshold: alert.reorderThreshold,
+    status: alert.type === "OUT_OF_STOCK" ? "OUT_OF_STOCK" : "LOW_STOCK",
+    updatedAt: "",
+  };
+}
+
+export function mapBackendPharmacyDashboard(
+  dto: BackendPharmacyDashboardDto
+): PharmacyDashboardData {
+  const metrics = dto.metrics ?? {
+    totalItems: 0,
+    totalActiveItems: 0,
+    totalUnitsAvailable: 0,
+    distinctMedicines: 0,
+    availableItems: 0,
+    lowStockCount: 0,
+    outOfStockCount: 0,
+    expiringSoonCount: 0,
+    expiredCount: 0,
+  };
+
+  const alerts = Array.isArray(dto.alerts?.items) ? dto.alerts.items : [];
+  const approachingExpiry = Array.isArray(dto.expiryMonitoring?.approachingExpiry)
+    ? dto.expiryMonitoring.approachingExpiry.map((item) => ({
+        ...item,
+        isExpired: false,
+      }))
+    : [];
+  const expiredItems = Array.isArray(dto.expiryMonitoring?.expiredItems)
+    ? dto.expiryMonitoring.expiredItems.map((item) => ({
+        ...item,
+        isExpired: true,
+      }))
+    : [];
+  const movements = Array.isArray(dto.recentMovements) ? dto.recentMovements : [];
+
+  const lowStockItems = alerts
+    .filter((a) => a.type === "LOW_STOCK" || a.type === "OUT_OF_STOCK")
+    .map(mapAlertToDashboardInventoryItem);
+
+  const expiringItems: PharmacyInventoryItem[] = [
+    ...expiredItems,
+    ...approachingExpiry,
+  ].map((item) => ({
+    id: item.inventoryItemId,
+    pharmacyId: dto.pharmacy?.id ?? "",
+    medicineId: item.medicineId,
+    medicineName: item.medicineName,
+    brandName: item.medicineName,
+    strength: "",
+    form: "Tablet",
+    packSize: "",
+    batchNumber: item.batchNumber || null,
+    expiryDate: item.expiryDate,
+    quantityAvailable: item.quantityAvailable,
+    quantityReserved: 0,
+    mrp: 0,
+    sellingPrice: 0,
+    reorderThreshold: 0,
+    status: item.isExpired ? "OUT_OF_STOCK" : "IN_STOCK",
+    updatedAt: "",
+  }));
+
+  return {
+    pharmacy: dto.pharmacy,
+    totalItems: metrics.totalItems,
+    totalActiveItems: metrics.totalActiveItems,
+    totalUnitsAvailable: metrics.totalUnitsAvailable,
+    distinctMedicines: metrics.distinctMedicines,
+    lowStockCount: metrics.lowStockCount,
+    outOfStockCount: metrics.outOfStockCount,
+    expiringSoonCount: metrics.expiringSoonCount,
+    expiredCount: metrics.expiredCount,
+    expiringCount: metrics.expiringSoonCount + metrics.expiredCount,
+    warningWindowDays: dto.expiryMonitoring?.warningWindowDays ?? 30,
+    statusDistribution: {
+      inStock: metrics.availableItems,
+      lowStock: metrics.lowStockCount,
+      outOfStock: metrics.outOfStockCount,
+      expired: metrics.expiredCount,
+    },
+    recentActivity: movements.map((m) => ({
+      id: String(m.id),
+      pharmacyId: m.pharmacyId,
+      medicineId: m.medicineId,
+      medicineName: m.medicineName || m.medicineId,
+      movementType: (m.movementType ?? "ADJUSTMENT") as StockMovementRecord["movementType"],
+      quantityChanged: m.deltaQuantity,
+      previousQuantity: m.previousQuantity ?? 0,
+      newQuantity: m.resultingQuantity,
+      reason: m.reason as StockAdjustmentReason,
+      notes: m.notes ?? null,
+      actorName: m.actorId || "Pharmacy Staff",
+      createdAt: m.createdAt,
+    })),
+    lowStockItems,
+    expiringItems,
+    approachingExpiryItems: approachingExpiry,
+    expiredExpiryItems: expiredItems,
+  };
+}
+
 export async function getPharmacyDashboard(
   session: PharmacySession,
   signal?: AbortSignal
@@ -174,27 +295,38 @@ export async function getPharmacyDashboard(
       data: PREVIEW_DASHBOARD_DATA,
       source: "preview",
       notice:
-        "Preview Session active. Metrics below are isolated sample data while backend dashboard endpoints are planned.",
+        "Preview Session active. Metrics below are isolated sample data.",
     };
   }
 
-  try {
-    const res = await apiClient.get<ApiResponse<PharmacyDashboardData>>(
-      `/api/v1/pharmacies/${encodeURIComponent(session.pharmacyId)}/dashboard`,
-      { headers: authHeaders(session), signal }
-    );
-    return { data: res.data, source: "live" };
-  } catch (err) {
-    if (isCancelled(err) || !isPlannedEndpointUnavailable(err)) {
-      throw err;
-    }
-    return {
-      data: null,
-      source: "unavailable",
-      notice:
-        "Endpoint GET /api/v1/pharmacies/:id/dashboard is not yet available on the backend.",
+  if (!session.accessToken) {
+    const authErr: ApiError = {
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "Authentication required. Please sign in again.",
     };
+    throw authErr;
   }
+
+  if (!session.pharmacyId) {
+    const forbiddenErr: ApiError = {
+      status: 403,
+      code: "FORBIDDEN",
+      message:
+        "No authorized pharmacy profile found for this user. Please register a pharmacy first.",
+    };
+    throw forbiddenErr;
+  }
+
+  const res = await apiClient.get<ApiResponse<BackendPharmacyDashboardDto>>(
+    `/api/v1/pharmacies/${encodeURIComponent(session.pharmacyId)}/dashboard`,
+    { headers: authHeaders(session), signal }
+  );
+
+  return {
+    data: mapBackendPharmacyDashboard(res.data),
+    source: "live",
+  };
 }
 
 export async function getPharmacyInventory(
