@@ -128,6 +128,49 @@ export const updateOperatingHoursSchema = z.object({
   hours: z.array(operatingHourEntrySchema).min(1).max(7),
 });
 
+export const updatePharmacyProfileByIdSchema = z
+  .object({
+    name: z.string().trim().min(2).max(200).optional(),
+    phone: z.string().trim().min(7).max(30).optional(),
+    email: z.string().trim().email().max(150).nullable().optional(),
+    licenseNumber: z.string().trim().min(3).max(100).nullable().optional(),
+    is24x7: z.boolean().optional(),
+    location: z
+      .object({
+        address: z.string().trim().min(5).max(500).optional(),
+        area: z.string().trim().min(2).max(120).optional(),
+        city: z.string().trim().min(2).max(100).optional(),
+        state: z.string().trim().min(2).max(100).optional(),
+        pincode: z
+          .string()
+          .trim()
+          .regex(indianPincodeRegex, 'Must be a valid 6-digit Indian PIN code')
+          .optional(),
+        lat: z.number().min(-90).max(90).optional(),
+        lng: z.number().min(-180).max(180).optional(),
+      })
+      .strict()
+      .optional(),
+    operatingHours: z.array(operatingHourEntrySchema).min(1).max(7).optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    const hasField =
+      data.name !== undefined ||
+      data.phone !== undefined ||
+      data.email !== undefined ||
+      data.licenseNumber !== undefined ||
+      data.is24x7 !== undefined ||
+      data.location !== undefined ||
+      data.operatingHours !== undefined;
+    if (!hasField) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'At least one editable profile field must be provided.',
+      });
+    }
+  });
+
 export const addInventoryItemSchema = z
   .object({
     medicineId: z.string().uuid('Invalid medicineId UUID'),

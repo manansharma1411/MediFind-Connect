@@ -282,6 +282,92 @@ export class PharmacyService {
     return this.repository.upsertOperatingHours(pharmacy.id, hours);
   }
 
+  private async resolveMembershipForProfile(
+    pharmacyId: string,
+    userId: string,
+    allowedRoles: PharmacyStaffRole[]
+  ): Promise<PharmacyProfileRecord> {
+    const pharmacy = this.repository.findPharmacyById
+      ? await this.repository.findPharmacyById(pharmacyId)
+      : await this.repository.findPharmacyByUserId(userId);
+
+    if (!pharmacy || pharmacy.id !== pharmacyId) {
+      throw new AppError(404, 'RESOURCE_NOT_FOUND', `Pharmacy ${pharmacyId} not found.`);
+    }
+
+    let membership: PharmacyStaffMembership | null = null;
+    if (this.repository.findStaffMembership) {
+      membership = await this.repository.findStaffMembership(pharmacyId, userId);
+    } else if (pharmacy.ownerUserId === userId) {
+      membership = {
+        pharmacyId,
+        userId,
+        staffRole: 'owner',
+        isActive: true,
+      };
+    }
+
+    if (!membership || !membership.isActive) {
+      throw new AppError(
+        403,
+        'FORBIDDEN',
+        'Active pharmacy staff membership for the requested pharmacy is required.'
+      );
+    }
+
+    if (!allowedRoles.includes(membership.staffRole)) {
+      throw new AppError(
+        403,
+        'FORBIDDEN',
+        `Staff role '${membership.staffRole}' does not have permission for this operation.`
+      );
+    }
+
+    return pharmacy;
+  }
+
+  async getProfileById(pharmacyId: string, userId: string) {
+    const pharmacy = await this.resolveMembershipForProfile(pharmacyId, userId, [
+      'owner',
+      'manager',
+      'dispenser',
+    ]);
+    const operatingHours = await this.repository.getOperatingHours(pharmacy.id);
+    return {
+      pharmacy: {
+        ...pharmacy,
+        address: pharmacy.location,
+        operatingHours,
+      },
+    };
+  }
+
+  async updateProfileById(
+    pharmacyId: string,
+    userId: string,
+    input: UpdatePharmacyProfileInput & { operatingHours?: OperatingHourEntry[] }
+  ) {
+    await this.resolveMembershipForProfile(pharmacyId, userId, ['owner', 'manager']);
+
+    const { operatingHours, ...profilePatch } = input;
+    const hasProfilePatch = Object.keys(profilePatch).length > 0;
+    const updatedPharmacy = hasProfilePatch
+      ? await this.repository.updatePharmacyProfile(pharmacyId, profilePatch)
+      : await this.resolveMembershipForProfile(pharmacyId, userId, ['owner', 'manager']);
+
+    const updatedHours = operatingHours
+      ? await this.repository.upsertOperatingHours(pharmacyId, operatingHours)
+      : await this.repository.getOperatingHours(pharmacyId);
+
+    return {
+      pharmacy: {
+        ...updatedPharmacy,
+        address: updatedPharmacy.location,
+        operatingHours: updatedHours,
+      },
+    };
+  }
+
   private buildAlertsFromItems(
     items: PrivateInventoryItemRecord[],
     todayIst: string,

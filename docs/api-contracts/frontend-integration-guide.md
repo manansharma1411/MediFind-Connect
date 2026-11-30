@@ -111,6 +111,7 @@ List endpoints accept `?page=1&limit=20` (max `limit=100`) and return:
     * `PATCH /api/v1/admin/pharmacies/:id/verification` — Approve (`VERIFIED`, `isLicensedVerified: true`) or reject (`REJECTED` with mandatory reason); blocks self-approval.
   * *(Protected `/me/*` routes below require `Authorization: Bearer <Supabase_JWT>`):*
   * `GET / PUT /api/v1/pharmacies/me` — Retrieve / update authorized pharmacy profile.
+  * `GET /api/v1/pharmacies/:id` and `PUT /api/v1/pharmacies/:id/profile` — Retrieve (`owner`/`manager`/`dispenser`) or update (`owner`/`manager` only) pharmacy profile, address, and operating hours; strictly rejects protected verification/ownership fields.
   * `GET / PUT /api/v1/pharmacies/me/operating-hours` — Retrieve / update IST operating hours.
   * `GET /api/v1/pharmacies/me/dashboard` — Real inventory KPIs and recent movements.
   * `GET /api/v1/pharmacies/me/alerts` and `GET /api/v1/pharmacies/:id/alerts` — Configurable alerts (`?nearExpiryDays=30`, requires active `pharmacy_staff` membership for `:id`).
