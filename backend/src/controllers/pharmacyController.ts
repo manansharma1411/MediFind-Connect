@@ -185,6 +185,131 @@ export function createPharmacyController(
       }
     },
 
+    listInventoryByPharmacyId: async (
+      req: Request,
+      res: Response,
+      next: NextFunction
+    ): Promise<void> => {
+      try {
+        const userId = getAuthenticatedUserId(req);
+        const { id } = pharmacyIdParamSchema.parse(req.params);
+        const query = inventoryQuerySchema.parse(req.query);
+        const result = await service.listInventoryByPharmacyId(id, userId, query);
+        res.status(200).json({
+          success: true,
+          data: result,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+
+    addInventoryItemByPharmacyId: async (
+      req: Request,
+      res: Response,
+      next: NextFunction
+    ): Promise<void> => {
+      try {
+        const userId = getAuthenticatedUserId(req);
+        const { id } = pharmacyIdParamSchema.parse(req.params);
+        const input = addInventoryItemSchema.parse(req.body);
+        const item = await service.addInventoryItemByPharmacyId(id, userId, input);
+        res.status(201).json({
+          success: true,
+          message: 'Medicine batch added to inventory.',
+          data: item,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+
+    getInventoryItemByPharmacyId: async (
+      req: Request,
+      res: Response,
+      next: NextFunction
+    ): Promise<void> => {
+      try {
+        const userId = getAuthenticatedUserId(req);
+        const { id } = pharmacyIdParamSchema.parse(req.params);
+        const { itemId } = itemIdParamSchema.parse(req.params);
+        const item = await service.getInventoryItemByPharmacyId(id, userId, itemId);
+        res.status(200).json({
+          success: true,
+          data: item,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+
+    updateInventoryItemByPharmacyId: async (
+      req: Request,
+      res: Response,
+      next: NextFunction
+    ): Promise<void> => {
+      try {
+        const userId = getAuthenticatedUserId(req);
+        const { id } = pharmacyIdParamSchema.parse(req.params);
+        const { itemId } = itemIdParamSchema.parse(req.params);
+        const input = updateInventoryItemSchema.parse(req.body);
+        const item = await service.updateInventoryItemByPharmacyId(id, userId, itemId, input);
+        res.status(200).json({
+          success: true,
+          message: 'Inventory item updated successfully.',
+          data: item,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+
+    adjustInventoryByPharmacyId: async (
+      req: Request,
+      res: Response,
+      next: NextFunction
+    ): Promise<void> => {
+      try {
+        const userId = getAuthenticatedUserId(req);
+        const { id } = pharmacyIdParamSchema.parse(req.params);
+        const { itemId } = itemIdParamSchema.parse(req.params);
+        const input = adjustInventorySchema.parse(req.body);
+        const result = await service.adjustInventoryByPharmacyId(id, userId, itemId, input);
+        res.status(200).json({
+          success: true,
+          message: 'Stock quantity adjusted successfully.',
+          data: result,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+
+    getInventoryItemHistoryByPharmacyId: async (
+      req: Request,
+      res: Response,
+      next: NextFunction
+    ): Promise<void> => {
+      try {
+        const userId = getAuthenticatedUserId(req);
+        const { id } = pharmacyIdParamSchema.parse(req.params);
+        const { itemId } = itemIdParamSchema.parse(req.params);
+        const history = await service.getInventoryItemHistoryByPharmacyId(id, userId, itemId);
+        res.status(200).json({
+          success: true,
+          data: { history },
+          timestamp: new Date().toISOString(),
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+
     addInventoryItem: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         const userId = getAuthenticatedUserId(req);

@@ -327,6 +327,48 @@ paths:
         '200':
           description: Alerts list and summary counts
 
+  /api/v1/pharmacies/{id}/inventory:
+    get:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] List, search, filter, and paginate private pharmacy inventory (requires active pharmacy_staff membership for :id)'
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Paginated private inventory items
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] Add medicine batch to pharmacy inventory (requires owner or manager membership for :id)'
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '201':
+          description: Medicine batch added
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /api/v1/pharmacies/me/inventory:
     get:
       tags:

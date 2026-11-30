@@ -5,6 +5,8 @@ import {
   IPharmacyRepository,
   OperatingHourEntry,
   PharmacyProfileRecord,
+  PharmacyStaffMembership,
+  PharmacyStaffRole,
   PrivateInventoryItemRecord,
   RegisterPharmacyInput,
   UpdateInventoryItemInput,
@@ -521,8 +523,71 @@ export class PharmacyService {
     return this.buildDashboardForPharmacy(userPharmacy, now);
   }
 
-  async listInventory(
+  async resolveAuthorizedPharmacyById(
+    pharmacyId: string,
     userId: string,
+    allowedRoles: PharmacyStaffRole[] = ['owner', 'manager', 'dispenser']
+  ): Promise<{ pharmacy: PharmacyProfileRecord; membership: PharmacyStaffMembership }> {
+    let membership: PharmacyStaffMembership | null = null;
+    if (this.repository.findStaffMembership) {
+      membership = await this.repository.findStaffMembership(pharmacyId, userId);
+    } else {
+      const owned = await this.repository.findPharmacyByUserId(userId);
+      if (owned && owned.id === pharmacyId) {
+        membership = {
+          pharmacyId,
+          userId,
+          staffRole: 'owner',
+          isActive: true,
+        };
+      }
+    }
+
+    if (!membership || !membership.isActive) {
+      throw new AppError(
+        403,
+        'FORBIDDEN',
+        'Active pharmacy staff membership for the requested pharmacy is required.'
+      );
+    }
+
+    if (!allowedRoles.includes(membership.staffRole)) {
+      throw new AppError(
+        403,
+        'FORBIDDEN',
+        `Staff role '${membership.staffRole}' does not have permission for this operation.`
+      );
+    }
+
+    const pharmacy = this.repository.findPharmacyById
+      ? await this.repository.findPharmacyById(pharmacyId)
+      : await this.repository.findPharmacyByUserId(userId);
+
+    if (!pharmacy || pharmacy.id !== pharmacyId) {
+      throw new AppError(
+        403,
+        'FORBIDDEN',
+        'Requested pharmacy is unavailable for staff access.'
+      );
+    }
+
+    if (
+      !pharmacy.isActive ||
+      pharmacy.verificationStatus === 'REJECTED' ||
+      pharmacy.verificationStatus === 'SUSPENDED'
+    ) {
+      throw new AppError(
+        403,
+        'PHARMACY_NOT_ACTIVE',
+        `Inventory access is blocked because pharmacy status is ${pharmacy.verificationStatus}.`
+      );
+    }
+
+    return { pharmacy, membership };
+  }
+
+  private async listInventoryForPharmacy(
+    pharmacyId: string,
     query: {
       q: string;
       status: 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK' | 'ALL';
@@ -533,8 +598,7 @@ export class PharmacyService {
     },
     now: Date = new Date()
   ) {
-    const pharmacy = await this.resolveAuthorizedPharmacy(userId);
-    const allItems = await this.repository.listAllInventory(pharmacy.id);
+    const allItems = await this.repository.listAllInventory(pharmacyId);
     const { dateStr: todayIst } = getIndianTimeParts(now);
     const searchLower = query.q.trim().toLowerCase();
 
@@ -596,6 +660,142 @@ export class PharmacyService {
         totalPages,
       },
     };
+  }
+
+  async listInventory(
+    userId: string,
+    query: {
+      q: string;
+      status: 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK' | 'ALL';
+      expiry: 'ALL' | 'NEAR_EXPIRY' | 'EXPIRED' | 'VALID';
+      sortBy: 'updated_desc' | 'quantity_asc' | 'expiry_asc' | 'name_asc';
+      page: number;
+      limit: number;
+    },
+    now: Date = new Date()
+  ) {
+    const pharmacy = await this.resolveAuthorizedPharmacy(userId);
+    return this.listInventoryForPharmacy(pharmacy.id, query, now);
+  }
+
+  async listInventoryByPharmacyId(
+    pharmacyId: string,
+    userId: string,
+    query: {
+      q: string;
+      status: 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK' | 'ALL';
+      expiry: 'ALL' | 'NEAR_EXPIRY' | 'EXPIRED' | 'VALID';
+      sortBy: 'updated_desc' | 'quantity_asc' | 'expiry_asc' | 'name_asc';
+      page: number;
+      limit: number;
+    },
+    now: Date = new Date()
+  ) {
+    const { pharmacy } = await this.resolveAuthorizedPharmacyById(pharmacyId, userId, [
+      'owner',
+      'manager',
+      'dispenser',
+    ]);
+    return this.listInventoryForPharmacy(pharmacy.id, query, now);
+  }
+
+  async addInventoryItemByPharmacyId(
+    pharmacyId: string,
+    userId: string,
+    input: AddInventoryItemInput,
+    now: Date = new Date()
+  ): Promise<PrivateInventoryItemRecord> {
+    const { pharmacy } = await this.resolveAuthorizedPharmacyById(pharmacyId, userId, [
+      'owner',
+      'manager',
+    ]);
+    const { dateStr: todayIst } = getIndianTimeParts(now);
+    if (input.expiryDate <= todayIst) {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        'Cannot add already-expired medicine batch to active inventory.'
+      );
+    }
+    return this.repository.addInventoryItem(pharmacy.id, userId, input);
+  }
+
+  async getInventoryItemByPharmacyId(
+    pharmacyId: string,
+    userId: string,
+    itemId: string
+  ): Promise<PrivateInventoryItemRecord> {
+    const { pharmacy } = await this.resolveAuthorizedPharmacyById(pharmacyId, userId, [
+      'owner',
+      'manager',
+      'dispenser',
+    ]);
+    const item = await this.repository.getInventoryItem(pharmacy.id, itemId);
+    if (!item) {
+      throw new AppError(
+        404,
+        'RESOURCE_NOT_FOUND',
+        `Inventory item ${itemId} was not found for this pharmacy.`
+      );
+    }
+    return item;
+  }
+
+  async updateInventoryItemByPharmacyId(
+    pharmacyId: string,
+    userId: string,
+    itemId: string,
+    input: UpdateInventoryItemInput,
+    now: Date = new Date()
+  ): Promise<PrivateInventoryItemRecord> {
+    const { pharmacy } = await this.resolveAuthorizedPharmacyById(pharmacyId, userId, [
+      'owner',
+      'manager',
+    ]);
+    const { dateStr: todayIst } = getIndianTimeParts(now);
+    if (input.expiryDate !== undefined && input.expiryDate <= todayIst) {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        'Expiry date must be in the future for sellable inventory.'
+      );
+    }
+    return this.repository.updateInventoryItem(pharmacy.id, itemId, input);
+  }
+
+  async adjustInventoryByPharmacyId(
+    pharmacyId: string,
+    userId: string,
+    itemId: string,
+    input: AdjustInventoryInput
+  ) {
+    const { pharmacy } = await this.resolveAuthorizedPharmacyById(pharmacyId, userId, [
+      'owner',
+      'manager',
+      'dispenser',
+    ]);
+    return this.repository.adjustInventoryAtomic(pharmacy.id, itemId, userId, input);
+  }
+
+  async getInventoryItemHistoryByPharmacyId(
+    pharmacyId: string,
+    userId: string,
+    itemId: string
+  ): Promise<InventoryMovementRecord[]> {
+    const { pharmacy } = await this.resolveAuthorizedPharmacyById(pharmacyId, userId, [
+      'owner',
+      'manager',
+      'dispenser',
+    ]);
+    const item = await this.repository.getInventoryItem(pharmacy.id, itemId);
+    if (!item) {
+      throw new AppError(
+        404,
+        'RESOURCE_NOT_FOUND',
+        `Inventory item ${itemId} was not found for this pharmacy.`
+      );
+    }
+    return this.repository.getItemHistory(pharmacy.id, itemId);
   }
 
   async addInventoryItem(

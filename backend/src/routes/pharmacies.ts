@@ -12,7 +12,6 @@ import {
   aiIntelligenceController,
   createAiIntelligenceController,
 } from '../controllers/aiIntelligenceController.js';
-import { guardPrivateInventory } from '../controllers/medicineController.js';
 import {
   AdminRoleChecker,
   createRequireAuth,
@@ -113,11 +112,14 @@ export function createPharmacyRouter(options?: {
   router.post('/me/inventory/:itemId/adjust', controller.adjustInventory);
   router.get('/me/inventory/:itemId/history', controller.getInventoryItemHistory);
 
-  // Authorized Pharmacy Dashboard by :id (owner/staff of :id or platform admin)
+  // Authorized Pharmacy Dashboard & Inventory by :id (verified pharmacy_staff membership)
   router.get('/:id/dashboard', auth, controller.getDashboardById);
-
-  // Block arbitrary :id/inventory manipulation (must use /me/inventory)
-  router.get('/:id/inventory', auth, guardPrivateInventory);
+  router.get('/:id/inventory', auth, controller.listInventoryByPharmacyId);
+  router.post('/:id/inventory', auth, controller.addInventoryItemByPharmacyId);
+  router.get('/:id/inventory/:itemId', auth, controller.getInventoryItemByPharmacyId);
+  router.put('/:id/inventory/:itemId', auth, controller.updateInventoryItemByPharmacyId);
+  router.post('/:id/inventory/:itemId/adjust', auth, controller.adjustInventoryByPharmacyId);
+  router.get('/:id/inventory/:itemId/history', auth, controller.getInventoryItemHistoryByPharmacyId);
 
   return router;
 }
