@@ -118,6 +118,7 @@ List endpoints accept `?page=1&limit=20` (max `limit=100`) and return:
   * `GET / PUT /api/v1/pharmacies/me/inventory/:itemId` — View or update batch metadata.
   * `POST /api/v1/pharmacies/me/inventory/:itemId/adjust` — Atomic stock adjustment with audit history.
   * `GET /api/v1/pharmacies/me/inventory/:itemId/history` — Item stock movement ledger.
+  * `GET /api/v1/pharmacies/me/history` and `GET /api/v1/pharmacies/:id/history` — Pharmacy-wide stock movement history (filterable by `movementType`, `reason`, `medicineId`, `q`, `from`/`to`, paginated).
 * **Pharmacy-to-Pharmacy Collaboration (Requires `Authorization: Bearer <Supabase_JWT>`):**
   * `GET /api/v1/collaboration/stock` — Discover eligible transfer stock (excludes expired, controlled, and private counts).
   * `GET / POST /api/v1/collaboration/transfers` — List participant transfers or create a new transfer request.

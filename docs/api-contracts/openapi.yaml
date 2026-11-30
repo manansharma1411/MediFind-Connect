@@ -443,6 +443,108 @@ paths:
         '409':
           description: INSUFFICIENT_STOCK (negative stock prevented)
 
+  /api/v1/pharmacies/me/history:
+    get:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] List, filter, and paginate pharmacy-wide stock movement history for the authenticated pharmacy'
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: movementType
+          in: query
+          schema:
+            type: string
+            enum: [ALL, ADD, RESTOCK, SALE, ADJUSTMENT, RETURN, EXPIRY_DISPOSAL, RESERVATION]
+        - name: reason
+          in: query
+          schema:
+            type: string
+            enum: [ALL, INITIAL_STOCK, SALE, SALE_RETURN, RESERVATION_HOLD, RESERVATION_RELEASE, TRANSFER_DISPATCH, TRANSFER_RECEIPT, STOCK_AUDIT, EXPIRY_DISPOSAL]
+        - name: medicineId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Paginated stock movement history
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/pharmacies/{id}/history:
+    get:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] List, filter, and paginate pharmacy-wide stock movement history for :id (requires active pharmacy_staff membership)'
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: movementType
+          in: query
+          schema:
+            type: string
+            enum: [ALL, ADD, RESTOCK, SALE, ADJUSTMENT, RETURN, EXPIRY_DISPOSAL, RESERVATION]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Paginated stock movement history
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /api/v1/pharmacies/me/inventory/{itemId}/history:
     get:
       tags:

@@ -8,6 +8,7 @@ import {
   pharmacyIdParamSchema,
   registerPharmacySchema,
   selfRegisterPharmacySchema,
+  stockHistoryQuerySchema,
   updateInventoryItemSchema,
   updateOperatingHoursSchema,
   updatePharmacyProfileSchema,
@@ -303,6 +304,41 @@ export function createPharmacyController(
         res.status(200).json({
           success: true,
           data: { history },
+          timestamp: new Date().toISOString(),
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+
+    getPharmacyHistory: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        const userId = getAuthenticatedUserId(req);
+        const query = stockHistoryQuerySchema.parse(req.query);
+        const data = await service.getPharmacyHistory(userId, query);
+        res.status(200).json({
+          success: true,
+          data,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+
+    getPharmacyHistoryById: async (
+      req: Request,
+      res: Response,
+      next: NextFunction
+    ): Promise<void> => {
+      try {
+        const userId = getAuthenticatedUserId(req);
+        const { id } = pharmacyIdParamSchema.parse(req.params);
+        const query = stockHistoryQuerySchema.parse(req.query);
+        const data = await service.getPharmacyHistoryById(id, userId, query);
+        res.status(200).json({
+          success: true,
+          data,
           timestamp: new Date().toISOString(),
         });
       } catch (err) {

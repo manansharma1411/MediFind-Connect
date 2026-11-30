@@ -798,6 +798,118 @@ export class PharmacyService {
     return this.repository.getItemHistory(pharmacy.id, itemId);
   }
 
+  private filterAndPaginateHistory(
+    records: InventoryMovementRecord[],
+    query: {
+      q: string;
+      movementType: string;
+      reason: string;
+      medicineId?: string;
+      from?: string;
+      to?: string;
+      sortOrder: 'asc' | 'desc';
+      page: number;
+      limit: number;
+    }
+  ) {
+    const searchLower = query.q.trim().toLowerCase();
+
+    const filtered = records.filter((r) => {
+      if (query.movementType !== 'ALL' && r.movementType !== query.movementType) {
+        return false;
+      }
+      if (query.reason !== 'ALL' && r.reason !== query.reason) {
+        return false;
+      }
+      if (query.medicineId && r.medicineId !== query.medicineId) {
+        return false;
+      }
+      const dateStr = r.createdAt.slice(0, 10);
+      if (query.from && dateStr < query.from) {
+        return false;
+      }
+      if (query.to && dateStr > query.to) {
+        return false;
+      }
+      if (searchLower) {
+        const matchMed = (r.medicineName ?? '').toLowerCase().includes(searchLower);
+        const matchNotes = (r.notes ?? '').toLowerCase().includes(searchLower);
+        const matchReason = r.reason.toLowerCase().includes(searchLower);
+        if (!matchMed && !matchNotes && !matchReason) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    filtered.sort((a, b) =>
+      query.sortOrder === 'asc'
+        ? a.createdAt.localeCompare(b.createdAt) || a.id - b.id
+        : b.createdAt.localeCompare(a.createdAt) || b.id - a.id
+    );
+
+    const total = filtered.length;
+    const totalPages = total > 0 ? Math.ceil(total / query.limit) : 0;
+    const start = (query.page - 1) * query.limit;
+
+    return {
+      items: filtered.slice(start, start + query.limit),
+      pagination: {
+        page: query.page,
+        limit: query.limit,
+        total,
+        totalPages,
+      },
+    };
+  }
+
+  async getPharmacyHistory(
+    userId: string,
+    query: {
+      q: string;
+      movementType: string;
+      reason: string;
+      medicineId?: string;
+      from?: string;
+      to?: string;
+      sortOrder: 'asc' | 'desc';
+      page: number;
+      limit: number;
+    }
+  ) {
+    const pharmacy = await this.resolveAuthorizedPharmacy(userId);
+    const records = this.repository.getPharmacyHistory
+      ? await this.repository.getPharmacyHistory(pharmacy.id, 500)
+      : await this.repository.getRecentMovements(pharmacy.id, 500);
+    return this.filterAndPaginateHistory(records, query);
+  }
+
+  async getPharmacyHistoryById(
+    pharmacyId: string,
+    userId: string,
+    query: {
+      q: string;
+      movementType: string;
+      reason: string;
+      medicineId?: string;
+      from?: string;
+      to?: string;
+      sortOrder: 'asc' | 'desc';
+      page: number;
+      limit: number;
+    }
+  ) {
+    const { pharmacy } = await this.resolveAuthorizedPharmacyById(pharmacyId, userId, [
+      'owner',
+      'manager',
+      'dispenser',
+    ]);
+    const records = this.repository.getPharmacyHistory
+      ? await this.repository.getPharmacyHistory(pharmacy.id, 500)
+      : await this.repository.getRecentMovements(pharmacy.id, 500);
+    return this.filterAndPaginateHistory(records, query);
+  }
+
   async addInventoryItem(
     userId: string,
     input: AddInventoryItemInput,

@@ -182,6 +182,7 @@ export interface IPharmacyRepository {
   }>;
   getItemHistory(pharmacyId: string, itemId: string): Promise<InventoryMovementRecord[]>;
   getRecentMovements(pharmacyId: string, limit: number): Promise<InventoryMovementRecord[]>;
+  getPharmacyHistory?(pharmacyId: string, limit?: number): Promise<InventoryMovementRecord[]>;
 }
 
 function getTodayIstDate(): string {
@@ -805,5 +806,12 @@ export class SupabasePharmacyRepository implements IPharmacyRepository {
         createdAt: String(r.created_at),
       };
     });
+  }
+
+  async getPharmacyHistory(
+    pharmacyId: string,
+    limit = 500
+  ): Promise<InventoryMovementRecord[]> {
+    return this.getRecentMovements(pharmacyId, limit);
   }
 }
