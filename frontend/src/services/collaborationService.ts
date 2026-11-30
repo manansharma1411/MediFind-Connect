@@ -2,6 +2,7 @@ import { apiClient } from "./apiClient.ts";
 import type { ApiError, ApiResponse } from "../types/api.ts";
 import type { PharmacySession } from "../types/pharmacy.ts";
 import type {
+  BackendTransferRecord,
   TransferHistoryEntry,
   TransferRequest,
   TransferStatus,
@@ -11,10 +12,18 @@ import {
   PREVIEW_TRANSFER_REQUESTS,
 } from "../mock-data/collaborationPreview.ts";
 
+export interface CollaborationPagination {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
 export interface CollaborationResult<T> {
   data: T | null;
   source: "live" | "preview" | "unavailable";
   notice?: string;
+  pagination?: CollaborationPagination;
 }
 
 function isEndpointUnavailable(err: unknown): boolean {
@@ -50,15 +59,78 @@ function previewMutationError(actionLabel: string): ApiError {
   };
 }
 
+function assertLiveAuth(session: PharmacySession): void {
+  if (!session.accessToken) {
+    const authErr: ApiError = {
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "Authentication required. Please sign in again.",
+    };
+    throw authErr;
+  }
+  if (!session.pharmacyId) {
+    const forbiddenErr: ApiError = {
+      status: 403,
+      code: "FORBIDDEN",
+      message:
+        "This account lacks pharmacy access or staff membership.",
+    };
+    throw forbiddenErr;
+  }
+}
+
+export function mapBackendTransfer(dto: BackendTransferRecord): TransferRequest {
+  return {
+    id: String(dto.id),
+    transferCode: dto.transferCode,
+    requestingPharmacyId: dto.requestingPharmacyId,
+    requestingPharmacyName: dto.requestingPharmacyName,
+    fulfillingPharmacyId:
+      dto.supplyingPharmacyId ?? dto.fulfillingPharmacyId ?? "",
+    fulfillingPharmacyName:
+      dto.supplyingPharmacyName ?? dto.fulfillingPharmacyName ?? "",
+    medicineId: dto.medicineId,
+    medicineName: dto.medicineName,
+    quantityRequested: dto.requestedQuantity ?? dto.quantityRequested ?? 0,
+    quantityApproved:
+      dto.approvedQuantity !== undefined
+        ? dto.approvedQuantity
+        : (dto.quantityApproved ?? null),
+    status: dto.status,
+    unitTransferPrice: dto.unitTransferPrice ?? 0,
+    totalTransferValue: dto.totalTransferValue ?? 0,
+    notes:
+      dto.requestReason !== undefined
+        ? dto.requestReason
+        : (dto.notes ?? null),
+    rejectionReason: dto.rejectionReason ?? null,
+    requestedByUserId: dto.requestedByUserId ?? null,
+    approvedByUserId: dto.approvedByUserId ?? null,
+    dispatchReference: dto.dispatchReference ?? null,
+    dispatchedAt: dto.dispatchedAt ?? null,
+    receivedQuantity: dto.receivedQuantity ?? null,
+    hasDiscrepancy: dto.hasDiscrepancy ?? false,
+    discrepancyNote:
+      dto.discrepancyNotes !== undefined
+        ? dto.discrepancyNotes
+        : (dto.discrepancyNote ?? null),
+    receivedAt: dto.receivedAt ?? null,
+    createdAt: dto.createdAt,
+    updatedAt: dto.updatedAt,
+  };
+}
+
 export async function listTransfers(
   session: PharmacySession,
   params: {
     direction?: "incoming" | "outgoing" | "all";
-    status?: TransferStatus;
+    status?: TransferStatus | "ALL";
+    page?: number;
+    limit?: number;
   } = {},
   signal?: AbortSignal
 ): Promise<CollaborationResult<TransferRequest[]>> {
-  const { direction = "all", status } = params;
+  const { direction = "all", status, page = 1, limit = 20 } = params;
 
   if (session.isPreviewSession) {
     const filtered = PREVIEW_TRANSFER_REQUESTS.filter((tr) => {
@@ -69,37 +141,59 @@ export async function listTransfers(
         return tr.requestingPharmacyId === session.pharmacyId;
       }
       return true;
-    }).filter((tr) => !status || tr.status === status);
+    }).filter((tr) => !status || status === "ALL" || tr.status === status);
+
+    const total = filtered.length;
+    const totalPages = total > 0 ? Math.ceil(total / limit) : 0;
+    const start = (page - 1) * limit;
 
     return {
-      data: filtered,
+      data: filtered.slice(start, start + limit),
       source: "preview",
       notice:
         "Preview Session active. Showing isolated sample transfer records.",
+      pagination: { page, limit, total, totalPages },
     };
   }
+
+  assertLiveAuth(session);
 
   const qs = new URLSearchParams();
   qs.set("direction", direction);
-  if (status) qs.set("status", status);
+  if (status && status !== "ALL") qs.set("status", status);
+  qs.set("page", String(page));
+  qs.set("limit", String(limit));
 
-  try {
-    const res = await apiClient.get<ApiResponse<TransferRequest[]>>(
-      `/api/v1/transfers?${qs.toString()}`,
-      { headers: authHeaders(session), signal }
-    );
-    return { data: res.data, source: "live" };
-  } catch (err) {
-    if (isCancelled(err) || !isEndpointUnavailable(err)) {
-      throw err;
-    }
-    return {
-      data: null,
-      source: "unavailable",
-      notice:
-        "Endpoint GET /api/v1/transfers is awaiting Person B implementation.",
-    };
-  }
+  const res = await apiClient.get<
+    ApiResponse<
+      | {
+          items?: BackendTransferRecord[] | null;
+          pagination?: Partial<CollaborationPagination> | null;
+        }
+      | BackendTransferRecord[]
+    >
+  >(`/api/v1/transfers?${qs.toString()}`, {
+    headers: authHeaders(session),
+    signal,
+  });
+
+  const rawItems = Array.isArray(res.data)
+    ? res.data
+    : Array.isArray(res.data?.items)
+      ? res.data.items
+      : [];
+  const rawPag = !Array.isArray(res.data) ? res.data?.pagination : undefined;
+
+  return {
+    data: rawItems.map(mapBackendTransfer),
+    source: "live",
+    pagination: {
+      page: rawPag?.page ?? page,
+      limit: rawPag?.limit ?? limit,
+      total: rawPag?.total ?? rawItems.length,
+      totalPages: rawPag?.totalPages ?? (rawItems.length > 0 ? 1 : 0),
+    },
+  };
 }
 
 export async function getTransferDetails(
@@ -180,19 +274,20 @@ export async function createTransferRequest(
 export async function approveTransfer(
   session: PharmacySession,
   transferId: string,
-  quantityApproved?: number,
+  approvedQuantity?: number,
   signal?: AbortSignal
 ): Promise<TransferRequest> {
   if (session.isPreviewSession) {
     throw previewMutationError("approve transfer requests");
   }
+  assertLiveAuth(session);
 
-  const res = await apiClient.patch<ApiResponse<TransferRequest>>(
+  const res = await apiClient.post<ApiResponse<BackendTransferRecord>>(
     `/api/v1/transfers/${encodeURIComponent(transferId)}/approve`,
-    quantityApproved ? { quantityApproved } : undefined,
+    approvedQuantity !== undefined ? { approvedQuantity } : undefined,
     { headers: authHeaders(session), signal }
   );
-  return res.data;
+  return mapBackendTransfer(res.data);
 }
 
 export async function rejectTransfer(
@@ -204,13 +299,14 @@ export async function rejectTransfer(
   if (session.isPreviewSession) {
     throw previewMutationError("reject transfer requests");
   }
+  assertLiveAuth(session);
 
-  const res = await apiClient.patch<ApiResponse<TransferRequest>>(
+  const res = await apiClient.post<ApiResponse<BackendTransferRecord>>(
     `/api/v1/transfers/${encodeURIComponent(transferId)}/reject`,
-    { reason },
+    { reason: reason.trim() },
     { headers: authHeaders(session), signal }
   );
-  return res.data;
+  return mapBackendTransfer(res.data);
 }
 
 export async function dispatchTransfer(
@@ -222,13 +318,15 @@ export async function dispatchTransfer(
   if (session.isPreviewSession) {
     throw previewMutationError("dispatch transfers");
   }
+  assertLiveAuth(session);
 
-  const res = await apiClient.patch<ApiResponse<TransferRequest>>(
+  const trimmedRef = dispatchReference?.trim();
+  const res = await apiClient.post<ApiResponse<BackendTransferRecord>>(
     `/api/v1/transfers/${encodeURIComponent(transferId)}/dispatch`,
-    dispatchReference ? { dispatchReference } : undefined,
+    trimmedRef ? { dispatchReference: trimmedRef } : undefined,
     { headers: authHeaders(session), signal }
   );
-  return res.data;
+  return mapBackendTransfer(res.data);
 }
 
 export async function receiveTransfer(
@@ -240,13 +338,19 @@ export async function receiveTransfer(
   if (session.isPreviewSession) {
     throw previewMutationError("confirm transfer receipt");
   }
+  assertLiveAuth(session);
 
-  const res = await apiClient.patch<ApiResponse<TransferRequest>>(
+  const res = await apiClient.post<ApiResponse<BackendTransferRecord>>(
     `/api/v1/transfers/${encodeURIComponent(transferId)}/receive`,
-    payload,
+    {
+      receivedQuantity: payload.receivedQuantity,
+      ...(payload.discrepancyNote?.trim()
+        ? { discrepancyNotes: payload.discrepancyNote.trim() }
+        : {}),
+    },
     { headers: authHeaders(session), signal }
   );
-  return res.data;
+  return mapBackendTransfer(res.data);
 }
 
 export async function cancelTransfer(
@@ -258,11 +362,12 @@ export async function cancelTransfer(
   if (session.isPreviewSession) {
     throw previewMutationError("cancel transfers");
   }
+  assertLiveAuth(session);
 
-  const res = await apiClient.patch<ApiResponse<TransferRequest>>(
+  const res = await apiClient.post<ApiResponse<BackendTransferRecord>>(
     `/api/v1/transfers/${encodeURIComponent(transferId)}/cancel`,
-    { reason },
+    reason.trim() ? { reason: reason.trim() } : undefined,
     { headers: authHeaders(session), signal }
   );
-  return res.data;
+  return mapBackendTransfer(res.data);
 }
