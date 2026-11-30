@@ -4,6 +4,7 @@ import type { ApiError, ApiResponse } from "../types/api.ts";
 import type {
   BackendPharmacyDashboardDto,
   PharmacyAlertItem,
+  PharmacyAlertSummary,
   PharmacyDashboardData,
   PharmacyInventoryItem,
   PharmacyOperatingHours,
@@ -32,6 +33,7 @@ export interface ServiceResult<T> {
   source: "live" | "preview" | "unavailable";
   notice?: string;
   pagination?: PaginationSummary;
+  alertSummary?: PharmacyAlertSummary;
 }
 
 function isPlannedEndpointUnavailable(err: unknown): boolean {
@@ -632,35 +634,112 @@ export async function getStockHistory(
   };
 }
 
+interface BackendPharmacyAlert {
+  id: string;
+  type: PharmacyAlertItem["type"];
+  severity?: string;
+  inventoryItemId: string;
+  medicineId: string;
+  medicineName: string;
+  batchNumber?: string;
+  quantityAvailable?: number;
+  reorderThreshold?: number;
+  expiryDate?: string;
+  daysToExpiry?: number;
+  message?: string;
+  detail?: string;
+  createdAt?: string;
+}
+
+function mapBackendAlert(a: BackendPharmacyAlert): PharmacyAlertItem {
+  return {
+    id: String(a.id),
+    type: a.type,
+    severity: a.severity,
+    inventoryItemId: String(a.inventoryItemId),
+    medicineId: String(a.medicineId),
+    medicineName: a.medicineName,
+    batchNumber: a.batchNumber,
+    quantityAvailable: a.quantityAvailable,
+    reorderThreshold: a.reorderThreshold,
+    expiryDate: a.expiryDate,
+    daysToExpiry: a.daysToExpiry,
+    message: a.message ?? a.detail ?? "",
+    detail: a.message ?? a.detail ?? "",
+    createdAt: a.createdAt ?? "",
+  };
+}
+
+function computeAlertSummary(alerts: PharmacyAlertItem[]): PharmacyAlertSummary {
+  return {
+    total: alerts.length,
+    expired: alerts.filter((a) => a.type === "EXPIRED").length,
+    nearExpiry: alerts.filter((a) => a.type === "NEAR_EXPIRY").length,
+    outOfStock: alerts.filter((a) => a.type === "OUT_OF_STOCK").length,
+    lowStock: alerts.filter((a) => a.type === "LOW_STOCK").length,
+  };
+}
+
 export async function getPharmacyAlerts(
   session: PharmacySession,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  nearExpiryDays = 30
 ): Promise<ServiceResult<PharmacyAlertItem[]>> {
   if (session.isPreviewSession) {
     return {
       data: PREVIEW_ALERTS,
       source: "preview",
       notice: "Preview Session active. Showing sample inventory alerts.",
+      alertSummary: computeAlertSummary(PREVIEW_ALERTS),
     };
   }
 
-  try {
-    const res = await apiClient.get<ApiResponse<PharmacyAlertItem[]>>(
-      `/api/v1/pharmacies/${encodeURIComponent(session.pharmacyId)}/alerts`,
-      { headers: authHeaders(session), signal }
-    );
-    return { data: res.data, source: "live" };
-  } catch (err) {
-    if (isCancelled(err) || !isPlannedEndpointUnavailable(err)) {
-      throw err;
-    }
-    return {
-      data: null,
-      source: "unavailable",
-      notice:
-        "Endpoint GET /api/v1/pharmacies/:id/alerts is awaiting Person B implementation.",
+  if (!session.accessToken) {
+    const authErr: ApiError = {
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "Authentication required. Please sign in again.",
     };
+    throw authErr;
   }
+
+  if (!session.pharmacyId) {
+    const forbiddenErr: ApiError = {
+      status: 403,
+      code: "FORBIDDEN",
+      message:
+        "This account lacks pharmacy access or staff membership. Please register or link a pharmacy first.",
+    };
+    throw forbiddenErr;
+  }
+
+  const res = await apiClient.get<
+    ApiResponse<{
+      alerts?: BackendPharmacyAlert[] | null;
+      summary?: PharmacyAlertSummary | null;
+    }>
+  >(
+    `/api/v1/pharmacies/${encodeURIComponent(session.pharmacyId)}/alerts?nearExpiryDays=${encodeURIComponent(String(nearExpiryDays))}`,
+    { headers: authHeaders(session), signal }
+  );
+
+  const rawAlerts = Array.isArray(res.data?.alerts) ? res.data.alerts : [];
+  const mappedAlerts = rawAlerts.map(mapBackendAlert);
+  const summary: PharmacyAlertSummary = res.data?.summary
+    ? {
+        total: res.data.summary.total ?? mappedAlerts.length,
+        expired: res.data.summary.expired ?? 0,
+        nearExpiry: res.data.summary.nearExpiry ?? 0,
+        outOfStock: res.data.summary.outOfStock ?? 0,
+        lowStock: res.data.summary.lowStock ?? 0,
+      }
+    : computeAlertSummary(mappedAlerts);
+
+  return {
+    data: mappedAlerts,
+    source: "live",
+    alertSummary: summary,
+  };
 }
 
 export async function getPharmacyProfile(

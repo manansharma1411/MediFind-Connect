@@ -1,5 +1,7 @@
 import type {
   EffectiveInventoryStatus,
+  PharmacyAlertItem,
+  PharmacyAlertType,
   PharmacyInventoryItem,
   StockAdjustmentMode,
 } from "../types/pharmacy.ts";
@@ -245,4 +247,35 @@ export function computeStockAdjustmentPreview(
     resultingQuantity: parsed,
     isValid: true,
   };
+}
+
+export function filterPharmacyAlerts(
+  alerts: PharmacyAlertItem[],
+  options: { category: "all" | PharmacyAlertType; query: string }
+): PharmacyAlertItem[] {
+  const q = options.query.trim().toLowerCase();
+
+  return alerts.filter((alert) => {
+    // Ensure expired batches are never surfaced under Near Expiry
+    if (
+      options.category === "NEAR_EXPIRY" &&
+      (alert.type !== "NEAR_EXPIRY" ||
+        (typeof alert.daysToExpiry === "number" && alert.daysToExpiry <= 0))
+    ) {
+      return false;
+    }
+
+    if (options.category !== "all" && alert.type !== options.category) {
+      return false;
+    }
+
+    if (!q) return true;
+
+    const medicineMatch = alert.medicineName.toLowerCase().includes(q);
+    const batchMatch = (alert.batchNumber ?? "").toLowerCase().includes(q);
+    const msgMatch = (alert.message || alert.detail || "")
+      .toLowerCase()
+      .includes(q);
+    return medicineMatch || batchMatch || msgMatch;
+  });
 }

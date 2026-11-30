@@ -70,12 +70,29 @@ export type PharmacyAlertType =
   | "NEAR_EXPIRY"
   | "EXPIRED";
 
+export type PharmacyAlertSeverity = "CRITICAL" | "WARNING";
+
+export interface PharmacyAlertSummary {
+  total: number;
+  expired: number;
+  nearExpiry: number;
+  outOfStock: number;
+  lowStock: number;
+}
+
 export interface PharmacyAlertItem {
   id: string;
   type: PharmacyAlertType;
+  severity?: PharmacyAlertSeverity | string;
   inventoryItemId: string;
   medicineId: string;
   medicineName: string;
+  batchNumber?: string;
+  quantityAvailable?: number;
+  reorderThreshold?: number;
+  expiryDate?: string;
+  daysToExpiry?: number;
+  message?: string;
   detail: string;
   createdAt: string;
 }

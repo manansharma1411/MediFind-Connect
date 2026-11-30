@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   computeStockAdjustmentPreview,
   filterAndSortInventory,
+  filterPharmacyAlerts,
   getEffectiveInventoryStatus,
   isMedicineExpired,
   isNearExpiry,
@@ -669,6 +670,185 @@ test("getStockHistory calls GET /api/v1/pharmacies/me/history with query params,
         );
       await assert.rejects(
         () => getStockHistory(baseSession, { page: 1, limit: 20 }),
+        (err: { status?: number }) => err.status === status
+      );
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevBase === undefined) {
+      delete process.env.NEXT_PUBLIC_API_BASE_URL;
+    } else {
+      process.env.NEXT_PUBLIC_API_BASE_URL = prevBase;
+    }
+  }
+});
+
+test("getPharmacyAlerts and filterPharmacyAlerts handle /alerts?nearExpiryDays=30, summary counts, search, and 401/403/404/500", async () => {
+  const baseSession: PharmacySession = {
+    accessToken: "supa-jwt-alerts",
+    userId: "user-1",
+    email: "owner@careplus.test",
+    displayName: "Owner",
+    role: "pharmacy_admin",
+    pharmacyId: "pharm-99",
+    pharmacyName: "CarePlus Pharmacy",
+    isPreviewSession: false,
+  };
+
+  await assert.rejects(
+    () => getPharmacyAlerts({ ...baseSession, accessToken: "" }),
+    (err: { status?: number }) => err.status === 401
+  );
+
+  await assert.rejects(
+    () => getPharmacyAlerts({ ...baseSession, pharmacyId: "" }),
+    (err: { status?: number }) => err.status === 403
+  );
+
+  const originalFetch = globalThis.fetch;
+  const prevBase = process.env.NEXT_PUBLIC_API_BASE_URL;
+  process.env.NEXT_PUBLIC_API_BASE_URL = "https://example.test";
+
+  try {
+    let requestedUrl = "";
+    let authHeader: string | null = null;
+
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      requestedUrl = typeof input === "string" ? input : input.toString();
+      authHeader = new Headers(init?.headers).get("Authorization");
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            alerts: [
+              {
+                id: "low-stock-inv-low",
+                type: "LOW_STOCK",
+                severity: "WARNING",
+                inventoryItemId: "inv-low",
+                medicineId: "med-1",
+                medicineName: "Paracetamol 500mg Tablet",
+                batchNumber: "B-LOW",
+                quantityAvailable: 4,
+                reorderThreshold: 10,
+                expiryDate: "2027-03-30",
+                daysToExpiry: 120,
+                message: "Medicine is low on stock.",
+              },
+              {
+                id: "out-inv-out",
+                type: "OUT_OF_STOCK",
+                severity: "CRITICAL",
+                inventoryItemId: "inv-out",
+                medicineId: "med-2",
+                medicineName: "Azithromycin 500mg",
+                batchNumber: "B-OUT",
+                quantityAvailable: 0,
+                reorderThreshold: 5,
+                expiryDate: "2027-05-01",
+                daysToExpiry: 152,
+                message: "Medicine is out of stock.",
+              },
+              {
+                id: "near-inv-near",
+                type: "NEAR_EXPIRY",
+                severity: "WARNING",
+                inventoryItemId: "inv-near",
+                medicineId: "med-3",
+                medicineName: "Amoxicillin 500mg",
+                batchNumber: "B-NEAR",
+                quantityAvailable: 12,
+                reorderThreshold: 5,
+                expiryDate: "2026-12-15",
+                daysToExpiry: 15,
+                message: "Batch expires within 30 days.",
+              },
+              {
+                id: "exp-inv-exp",
+                type: "EXPIRED",
+                severity: "CRITICAL",
+                inventoryItemId: "inv-exp",
+                medicineId: "med-4",
+                medicineName: "Cetirizine 10mg",
+                batchNumber: "B-EXP",
+                quantityAvailable: 8,
+                reorderThreshold: 5,
+                expiryDate: "2026-11-01",
+                daysToExpiry: -29,
+                message: "Batch has expired.",
+              },
+            ],
+            summary: {
+              total: 4,
+              expired: 1,
+              nearExpiry: 1,
+              outOfStock: 1,
+              lowStock: 1,
+            },
+          },
+          timestamp: "2026-11-30T10:00:00Z",
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const res = await getPharmacyAlerts(baseSession);
+    assert.equal(
+      requestedUrl,
+      "https://example.test/api/v1/pharmacies/pharm-99/alerts?nearExpiryDays=30"
+    );
+    assert.equal(authHeader, "Bearer supa-jwt-alerts");
+    assert.equal(res.source, "live");
+    assert.deepEqual(res.alertSummary, {
+      total: 4,
+      expired: 1,
+      nearExpiry: 1,
+      outOfStock: 1,
+      lowStock: 1,
+    });
+    const alerts = res.data ?? [];
+    assert.equal(alerts.length, 4);
+
+    // Category filtering across all 5 categories
+    assert.equal(filterPharmacyAlerts(alerts, { category: "all", query: "" }).length, 4);
+    assert.equal(filterPharmacyAlerts(alerts, { category: "LOW_STOCK", query: "" }).length, 1);
+    assert.equal(filterPharmacyAlerts(alerts, { category: "OUT_OF_STOCK", query: "" }).length, 1);
+    assert.equal(filterPharmacyAlerts(alerts, { category: "NEAR_EXPIRY", query: "" }).length, 1);
+    assert.equal(filterPharmacyAlerts(alerts, { category: "EXPIRED", query: "" }).length, 1);
+
+    // Search by medicine name, batch number, and message
+    assert.equal(filterPharmacyAlerts(alerts, { category: "all", query: "Paracetamol" }).length, 1);
+    assert.equal(filterPharmacyAlerts(alerts, { category: "all", query: "B-NEAR" }).length, 1);
+    assert.equal(filterPharmacyAlerts(alerts, { category: "all", query: "has expired" }).length, 1);
+
+    // Empty alerts response
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            alerts: [],
+            summary: { total: 0, expired: 0, nearExpiry: 0, outOfStock: 0, lowStock: 0 },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    const emptyRes = await getPharmacyAlerts(baseSession);
+    assert.deepEqual(emptyRes.data, []);
+    assert.equal(emptyRes.alertSummary?.total, 0);
+
+    // 401, 403, 404, 500 propagate cleanly
+    for (const status of [401, 403, 404, 500]) {
+      globalThis.fetch = async () =>
+        new Response(
+          JSON.stringify({
+            success: false,
+            error: { code: `ERR_${status}`, message: `Error ${status}` },
+          }),
+          { status, headers: { "content-type": "application/json" } }
+        );
+      await assert.rejects(
+        () => getPharmacyAlerts(baseSession),
         (err: { status?: number }) => err.status === status
       );
     }
