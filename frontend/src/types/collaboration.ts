@@ -83,6 +83,40 @@ export const PERMITTED_TRANSFER_TRANSITIONS: Record<
   CANCELLED: [],
 };
 
+export interface BackendTransferRecord {
+  id: string;
+  transferCode: string;
+  requestingPharmacyId: string;
+  requestingPharmacyName: string;
+  supplyingPharmacyId?: string;
+  supplyingPharmacyName?: string;
+  fulfillingPharmacyId?: string;
+  fulfillingPharmacyName?: string;
+  medicineId: string;
+  medicineName: string;
+  requestedQuantity?: number;
+  quantityRequested?: number;
+  approvedQuantity?: number | null;
+  quantityApproved?: number | null;
+  status: TransferStatus;
+  unitTransferPrice?: number;
+  totalTransferValue?: number;
+  requestReason?: string | null;
+  rejectionReason?: string | null;
+  notes?: string | null;
+  requestedByUserId?: string | null;
+  approvedByUserId?: string | null;
+  dispatchReference?: string | null;
+  dispatchedAt?: string | null;
+  receivedQuantity?: number | null;
+  hasDiscrepancy?: boolean;
+  discrepancyNotes?: string | null;
+  discrepancyNote?: string | null;
+  receivedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface TransferRequest {
   id: string;
   transferCode: string;
@@ -98,9 +132,13 @@ export interface TransferRequest {
   unitTransferPrice: number;
   totalTransferValue: number;
   notes: string | null;
+  rejectionReason?: string | null;
+  requestedByUserId?: string | null;
+  approvedByUserId?: string | null;
   dispatchReference?: string | null;
   dispatchedAt?: string | null;
   receivedQuantity?: number | null;
+  hasDiscrepancy?: boolean;
   discrepancyNote?: string | null;
   receivedAt?: string | null;
   createdAt: string;

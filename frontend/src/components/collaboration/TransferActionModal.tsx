@@ -38,6 +38,9 @@ export function TransferActionModal({
 }: TransferActionModalProps) {
   const [reason, setReason] = useState("");
   const [dispatchReference, setDispatchReference] = useState("");
+  const [approvedQty, setApprovedQty] = useState(
+    transfer ? String(transfer.quantityRequested) : ""
+  );
   const [receivedQty, setReceivedQty] = useState(
     transfer
       ? String(transfer.quantityApproved ?? transfer.quantityRequested)
@@ -59,6 +62,27 @@ export function TransferActionModal({
         setValidationError(err);
         return;
       }
+    }
+
+    if (action === "approve") {
+      if (approvedQty.trim() !== "") {
+        const qty = Number(approvedQty);
+        if (!Number.isInteger(qty) || qty < 1 || qty > transfer.quantityRequested) {
+          setValidationError(
+            `Approved quantity must be a whole number between 1 and ${transfer.quantityRequested}.`
+          );
+          return;
+        }
+        onConfirm({ action, quantity: qty });
+        return;
+      }
+      onConfirm({ action });
+      return;
+    }
+
+    if (action === "dispatch" && dispatchReference.trim().length > 120) {
+      setValidationError("Dispatch reference must be 120 characters or fewer.");
+      return;
     }
 
     if (action === "receive") {
@@ -145,7 +169,8 @@ export function TransferActionModal({
             label="Dispatch Reference / Runner Details (Optional)"
             value={dispatchReference}
             onChange={(e) => setDispatchReference(e.target.value)}
-            placeholder="e.g. RUNNER-MP-04 or Waybill #"
+            error={validationError ?? undefined}
+            placeholder="e.g. SHIP-001 or RUNNER-MP-04"
           />
         )}
 
@@ -170,11 +195,23 @@ export function TransferActionModal({
         )}
 
         {action === "approve" && (
-          <p className="text-slate-600 leading-relaxed">
-            Approving this request will reserve{" "}
-            <strong>{transfer.quantityRequested} units</strong> from your
-            available stock until dispatch.
-          </p>
+          <div className="space-y-3">
+            <Input
+              label={`Approved Quantity (1 – ${transfer.quantityRequested})`}
+              type="number"
+              min={1}
+              max={transfer.quantityRequested}
+              step={1}
+              value={approvedQty}
+              onChange={(e) => setApprovedQty(e.target.value)}
+              error={validationError ?? undefined}
+            />
+            <p className="text-slate-600 leading-relaxed">
+              Approving this request will reserve{" "}
+              <strong>{approvedQty || transfer.quantityRequested} units</strong>{" "}
+              from your available stock until dispatch.
+            </p>
+          </div>
         )}
       </div>
     </Modal>
