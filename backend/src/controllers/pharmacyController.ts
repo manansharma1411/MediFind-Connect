@@ -11,6 +11,7 @@ import {
   stockHistoryQuerySchema,
   updateInventoryItemSchema,
   updateOperatingHoursSchema,
+  updatePharmacyProfileByIdSchema,
   updatePharmacyProfileSchema,
 } from '../validators/pharmacyValidators.js';
 import { PharmacyService } from '../services/pharmacyService.js';
@@ -95,6 +96,38 @@ export function createPharmacyController(
           success: true,
           message: 'Pharmacy profile updated successfully.',
           data: pharmacy,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+
+    getProfileById: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        const userId = getAuthenticatedUserId(req);
+        const { id } = pharmacyIdParamSchema.parse(req.params);
+        const data = await service.getProfileById(id, userId);
+        res.status(200).json({
+          success: true,
+          data,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+
+    updateProfileById: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        const userId = getAuthenticatedUserId(req);
+        const { id } = pharmacyIdParamSchema.parse(req.params);
+        const input = updatePharmacyProfileByIdSchema.parse(req.body);
+        const data = await service.updateProfileById(id, userId, input);
+        res.status(200).json({
+          success: true,
+          message: 'Pharmacy profile updated successfully.',
+          data,
           timestamp: new Date().toISOString(),
         });
       } catch (err) {

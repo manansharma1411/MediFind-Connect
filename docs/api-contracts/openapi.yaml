@@ -240,6 +240,56 @@ paths:
         '409':
           description: Duplicate pharmacy registration
 
+  /api/v1/pharmacies/{id}:
+    get:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] Retrieve authorized pharmacy profile, address, operating hours, and verification status (requires active pharmacy_staff membership)'
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Authorized pharmacy profile with operating hours and verification status
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/pharmacies/{id}/profile:
+    put:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] Update editable pharmacy profile fields and operating hours (owner or manager only; rejects protected verification/owner fields)'
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Updated pharmacy profile
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /api/v1/pharmacies/me:
     get:
       tags:

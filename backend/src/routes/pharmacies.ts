@@ -124,6 +124,10 @@ export function createPharmacyRouter(options?: {
   router.post('/:id/inventory/:itemId/adjust', auth, controller.adjustInventoryByPharmacyId);
   router.get('/:id/inventory/:itemId/history', auth, controller.getInventoryItemHistoryByPharmacyId);
 
+  // Authorized Pharmacy Profile & Licensing by :id (verified pharmacy_staff membership)
+  router.get('/:id', auth, controller.getProfileById);
+  router.put('/:id/profile', auth, controller.updateProfileById);
+
   return router;
 }
 
