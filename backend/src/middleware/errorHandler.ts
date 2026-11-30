@@ -27,17 +27,24 @@ export function errorHandler(
     return;
   }
 
-  // Handle Zod schema validation errors
+  // Handle Zod schema validation errors (identify invalid field without exposing raw values or secrets)
   if (err instanceof ZodError) {
+    const details = err.errors.map((e) => ({
+      path: e.path.join('.'),
+      message: e.message,
+    }));
+    const fieldSummary = details
+      .map((d) => (d.path ? `${d.path}: ${d.message}` : d.message))
+      .join('; ');
+
     const body: ApiResponse = {
       success: false,
       error: {
         code: 'VALIDATION_ERROR',
-        message: 'Request payload validation failed',
-        details: err.errors.map((e) => ({
-          path: e.path.join('.'),
-          message: e.message,
-        })),
+        message: fieldSummary
+          ? `Request validation failed — ${fieldSummary}`
+          : 'Request payload validation failed',
+        details,
       },
       timestamp: new Date().toISOString(),
     };

@@ -209,3 +209,47 @@ export const alertsQuerySchema = z.object({
 export const itemIdParamSchema = z.object({
   itemId: z.string().uuid('Invalid inventory itemId UUID'),
 });
+
+export const STOCK_MOVEMENT_TYPES = [
+  'ADD',
+  'RESTOCK',
+  'SALE',
+  'ADJUSTMENT',
+  'RETURN',
+  'EXPIRY_DISPOSAL',
+  'RESERVATION',
+] as const;
+
+export const STOCK_MOVEMENT_REASONS = [
+  'INITIAL_STOCK',
+  'SALE',
+  'SALE_RETURN',
+  'RESERVATION_HOLD',
+  'RESERVATION_RELEASE',
+  'TRANSFER_DISPATCH',
+  'TRANSFER_RECEIPT',
+  'STOCK_AUDIT',
+  'EXPIRY_DISPOSAL',
+] as const;
+
+export const stockHistoryQuerySchema = z
+  .object({
+    q: z.string().trim().max(150).optional().default(''),
+    movementType: z.enum(['ALL', ...STOCK_MOVEMENT_TYPES]).optional().default('ALL'),
+    reason: z.enum(['ALL', ...STOCK_MOVEMENT_REASONS]).optional().default('ALL'),
+    medicineId: z.string().uuid('medicineId must be a valid UUID').optional(),
+    from: z.string().regex(dateRegex, 'Use YYYY-MM-DD date format').optional(),
+    to: z.string().regex(dateRegex, 'Use YYYY-MM-DD date format').optional(),
+    sortOrder: z.enum(['asc', 'desc']).optional().default('desc'),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .superRefine((data, ctx) => {
+    if (data.from && data.to && data.from > data.to) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['from'],
+        message: 'from date must not be after to date',
+      });
+    }
+  });
