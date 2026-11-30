@@ -329,6 +329,57 @@ export async function getPharmacyDashboard(
   };
 }
 
+interface BackendPrivateInventoryItem {
+  id: string;
+  pharmacyId: string;
+  medicineId: string;
+  medicineName: string;
+  genericName?: string;
+  dosageForm?: string;
+  strength?: string;
+  packSize?: string;
+  brands?: string[];
+  brandName?: string;
+  form?: PharmacyInventoryItem["form"];
+  batchNumber?: string | null;
+  expiryDate: string;
+  quantityAvailable: number;
+  quantityReserved?: number;
+  mrp: number;
+  sellingPrice: number;
+  reorderThreshold?: number;
+  status: PharmacyInventoryItem["status"];
+  updatedAt: string;
+}
+
+function mapPrivateInventoryItem(
+  item: BackendPrivateInventoryItem
+): PharmacyInventoryItem {
+  return {
+    id: item.id,
+    pharmacyId: item.pharmacyId,
+    medicineId: item.medicineId,
+    medicineName: item.medicineName,
+    brandName:
+      item.brandName ||
+      item.brands?.[0] ||
+      item.genericName ||
+      item.medicineName,
+    strength: item.strength ?? "",
+    form: (item.form || item.dosageForm || "Tablet") as PharmacyInventoryItem["form"],
+    packSize: item.packSize ?? "",
+    batchNumber: item.batchNumber ?? null,
+    expiryDate: item.expiryDate,
+    quantityAvailable: item.quantityAvailable,
+    quantityReserved: item.quantityReserved ?? 0,
+    mrp: item.mrp,
+    sellingPrice: item.sellingPrice,
+    reorderThreshold: item.reorderThreshold ?? 0,
+    status: item.status,
+    updatedAt: item.updatedAt,
+  };
+}
+
 export async function getPharmacyInventory(
   session: PharmacySession,
   signal?: AbortSignal
@@ -342,23 +393,45 @@ export async function getPharmacyInventory(
     };
   }
 
-  try {
-    const res = await apiClient.get<ApiResponse<PharmacyInventoryItem[]>>(
-      `/api/v1/pharmacies/${encodeURIComponent(session.pharmacyId)}/inventory`,
-      { headers: authHeaders(session), signal }
-    );
-    return { data: res.data, source: "live" };
-  } catch (err) {
-    if (isCancelled(err) || !isPlannedEndpointUnavailable(err)) {
-      throw err;
-    }
-    return {
-      data: null,
-      source: "unavailable",
-      notice:
-        "Endpoint GET /api/v1/pharmacies/:id/inventory is not yet available on the backend.",
+  if (!session.accessToken) {
+    const authErr: ApiError = {
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "Authentication required. Please sign in again.",
     };
+    throw authErr;
   }
+
+  if (!session.pharmacyId) {
+    const forbiddenErr: ApiError = {
+      status: 403,
+      code: "FORBIDDEN",
+      message:
+        "This account lacks pharmacy access or staff membership. Please register or link a pharmacy first.",
+    };
+    throw forbiddenErr;
+  }
+
+  const res = await apiClient.get<
+    ApiResponse<
+      | { items?: BackendPrivateInventoryItem[] | null }
+      | BackendPrivateInventoryItem[]
+    >
+  >("/api/v1/pharmacies/me/inventory?limit=100", {
+    headers: authHeaders(session),
+    signal,
+  });
+
+  const rawItems = Array.isArray(res.data)
+    ? res.data
+    : Array.isArray(res.data?.items)
+      ? res.data.items
+      : [];
+
+  return {
+    data: rawItems.map(mapPrivateInventoryItem),
+    source: "live",
+  };
 }
 
 export interface AdjustInventoryPayload {

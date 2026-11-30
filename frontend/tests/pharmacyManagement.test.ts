@@ -437,3 +437,116 @@ test("getPharmacyDashboard fetches GET /api/v1/pharmacies/:id/dashboard with Bea
     }
   }
 });
+
+test("getPharmacyInventory fetches GET /api/v1/pharmacies/me/inventory with Bearer token, maps items, and propagates 401/403/404/500", async () => {
+  const baseSession: PharmacySession = {
+    accessToken: "supa-jwt-789",
+    userId: "user-1",
+    email: "owner@careplus.test",
+    displayName: "Owner",
+    role: "pharmacy_admin",
+    pharmacyId: "pharm-99",
+    pharmacyName: "CarePlus Pharmacy",
+    isPreviewSession: false,
+  };
+
+  await assert.rejects(
+    () => getPharmacyInventory({ ...baseSession, accessToken: "" }),
+    (err: { status?: number }) => err.status === 401
+  );
+
+  await assert.rejects(
+    () => getPharmacyInventory({ ...baseSession, pharmacyId: "" }),
+    (err: { status?: number }) => err.status === 403
+  );
+
+  const originalFetch = globalThis.fetch;
+  const prevBase = process.env.NEXT_PUBLIC_API_BASE_URL;
+  process.env.NEXT_PUBLIC_API_BASE_URL = "https://example.test";
+
+  try {
+    let requestedUrl = "";
+    let authHeader: string | null = null;
+
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      requestedUrl = typeof input === "string" ? input : input.toString();
+      authHeader = new Headers(init?.headers).get("Authorization");
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            items: [
+              {
+                id: "inv-1",
+                pharmacyId: "pharm-99",
+                medicineId: "med-1",
+                medicineName: "Paracetamol 650mg Tablet",
+                genericName: "Paracetamol",
+                dosageForm: "Tablet",
+                strength: "650mg",
+                packSize: "Strip of 15",
+                brands: ["Dolo 650", "Calpol 650"],
+                batchNumber: "PCM-2026-A",
+                expiryDate: "2027-08-31",
+                quantityAvailable: 120,
+                quantityReserved: 5,
+                mrp: 35,
+                sellingPrice: 30,
+                reorderThreshold: 20,
+                status: "IN_STOCK",
+                isExpired: false,
+                updatedAt: "2026-11-30T09:00:00Z",
+              },
+            ],
+            pagination: { page: 1, limit: 100, total: 1, totalPages: 1 },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const res = await getPharmacyInventory(baseSession);
+    assert.equal(requestedUrl, "https://example.test/api/v1/pharmacies/me/inventory?limit=100");
+    assert.equal(authHeader, "Bearer supa-jwt-789");
+    assert.equal(res.source, "live");
+    assert.equal(res.data?.length, 1);
+    assert.equal(res.data?.[0]?.brandName, "Dolo 650");
+    assert.equal(res.data?.[0]?.form, "Tablet");
+    assert.equal(res.data?.[0]?.quantityAvailable, 120);
+
+    // Empty inventory
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: { items: [], pagination: { page: 1, limit: 100, total: 0, totalPages: 0 } },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    const emptyRes = await getPharmacyInventory(baseSession);
+    assert.deepEqual(emptyRes.data, []);
+
+    // 401, 403, 404, 500 propagate cleanly
+    for (const status of [401, 403, 404, 500]) {
+      globalThis.fetch = async () =>
+        new Response(
+          JSON.stringify({
+            success: false,
+            error: { code: `ERR_${status}`, message: `Error ${status}` },
+          }),
+          { status, headers: { "content-type": "application/json" } }
+        );
+      await assert.rejects(
+        () => getPharmacyInventory(baseSession),
+        (err: { status?: number }) => err.status === status
+      );
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevBase === undefined) {
+      delete process.env.NEXT_PUBLIC_API_BASE_URL;
+    } else {
+      process.env.NEXT_PUBLIC_API_BASE_URL = prevBase;
+    }
+  }
+});
