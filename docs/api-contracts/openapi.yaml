@@ -284,7 +284,31 @@ paths:
         - BearerAuth: []
       responses:
         '200':
-          description: Real inventory metrics and audit movements
+          description: Real inventory metrics, expiry monitoring, alerts, and audit movements
+
+  /api/v1/pharmacies/{id}/dashboard:
+    get:
+      tags:
+        - Pharmacy Management (Operational)
+      summary: '[OPERATIONAL] Retrieve pharmacy operations dashboard by pharmacy ID (owner/staff of :id or platform admin)'
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Real inventory metrics, expiry monitoring, alerts, pharmacy status, and recent stock movements
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /api/v1/pharmacies/me/alerts:
     get:
