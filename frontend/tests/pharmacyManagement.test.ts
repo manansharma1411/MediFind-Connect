@@ -260,3 +260,180 @@ test("pharmacyService enforces preview read-only and propagates 401/409 errors c
     }
   }
 });
+
+test("getPharmacyDashboard fetches GET /api/v1/pharmacies/:id/dashboard with Bearer token, maps DTO, and propagates 401/403/500", async () => {
+  const baseSession: PharmacySession = {
+    accessToken: "supa-jwt-456",
+    userId: "user-1",
+    email: "owner@careplus.test",
+    displayName: "Owner",
+    role: "pharmacy_admin",
+    pharmacyId: "pharm-99",
+    pharmacyName: "CarePlus Pharmacy",
+    isPreviewSession: false,
+  };
+
+  await assert.rejects(
+    () => getPharmacyDashboard({ ...baseSession, accessToken: "" }),
+    (err: { status?: number }) => err.status === 401
+  );
+
+  await assert.rejects(
+    () => getPharmacyDashboard({ ...baseSession, pharmacyId: "" }),
+    (err: { status?: number }) => err.status === 403
+  );
+
+  const originalFetch = globalThis.fetch;
+  const prevBase = process.env.NEXT_PUBLIC_API_BASE_URL;
+  process.env.NEXT_PUBLIC_API_BASE_URL = "https://example.test";
+
+  try {
+    let requestedUrl = "";
+    let authHeader: string | null = null;
+
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      requestedUrl = typeof input === "string" ? input : input.toString();
+      authHeader = new Headers(init?.headers).get("Authorization");
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            pharmacy: {
+              id: "pharm-99",
+              name: "CarePlus Pharmacy",
+              verificationStatus: "VERIFIED",
+              isLicensedVerified: true,
+              isActive: true,
+            },
+            metrics: {
+              totalItems: 12,
+              totalActiveItems: 11,
+              totalUnitsAvailable: 340,
+              distinctMedicines: 10,
+              availableItems: 8,
+              lowStockCount: 2,
+              outOfStockCount: 1,
+              expiringSoonCount: 2,
+              expiredCount: 1,
+            },
+            expiryMonitoring: {
+              warningWindowDays: 30,
+              approachingExpiry: [
+                {
+                  inventoryItemId: "inv-2",
+                  medicineId: "med-2",
+                  medicineName: "Amoxicillin 500mg",
+                  batchNumber: "B-202",
+                  quantityAvailable: 14,
+                  expiryDate: "2026-12-15",
+                  daysToExpiry: 15,
+                },
+              ],
+              expiredItems: [
+                {
+                  inventoryItemId: "inv-3",
+                  medicineId: "med-3",
+                  medicineName: "Cetirizine 10mg",
+                  batchNumber: "B-001",
+                  quantityAvailable: 5,
+                  expiryDate: "2026-11-01",
+                  daysToExpiry: -29,
+                },
+              ],
+            },
+            alerts: {
+              items: [
+                {
+                  id: "alert-1",
+                  type: "LOW_STOCK",
+                  severity: "WARNING",
+                  inventoryItemId: "inv-4",
+                  medicineId: "med-4",
+                  medicineName: "Metformin 500mg",
+                  batchNumber: "B-404",
+                  quantityAvailable: 6,
+                  reorderThreshold: 15,
+                  expiryDate: "2027-06-01",
+                  daysToExpiry: 180,
+                  message: "Low stock",
+                },
+              ],
+              summary: { total: 1, expired: 0, nearExpiry: 0, outOfStock: 0, lowStock: 1 },
+            },
+            recentMovements: [
+              {
+                id: 101,
+                inventoryId: "inv-4",
+                pharmacyId: "pharm-99",
+                medicineId: "med-4",
+                medicineName: "Metformin 500mg",
+                movementType: "OUTWARD",
+                deltaQuantity: -4,
+                previousQuantity: 10,
+                resultingQuantity: 6,
+                reason: "SALE",
+                actorId: "user-1",
+                notes: null,
+                createdAt: "2026-11-30T10:00:00Z",
+              },
+            ],
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const res = await getPharmacyDashboard(baseSession);
+    assert.equal(requestedUrl, "https://example.test/api/v1/pharmacies/pharm-99/dashboard");
+    assert.equal(authHeader, "Bearer supa-jwt-456");
+    assert.equal(res.source, "live");
+    assert.ok(res.data);
+    assert.equal(res.data.pharmacy?.verificationStatus, "VERIFIED");
+    assert.equal(res.data.totalItems, 12);
+    assert.equal(res.data.totalUnitsAvailable, 340);
+    assert.equal(res.data.lowStockCount, 2);
+    assert.equal(res.data.outOfStockCount, 1);
+    assert.equal(res.data.expiringSoonCount, 2);
+    assert.equal(res.data.expiredCount, 1);
+    assert.equal(res.data.statusDistribution.inStock, 8);
+    assert.equal(res.data.recentActivity.length, 1);
+    assert.equal(res.data.recentActivity[0]?.quantityChanged, -4);
+    assert.equal(res.data.lowStockItems.length, 1);
+    assert.equal(res.data.approachingExpiryItems?.length, 1);
+    assert.equal(res.data.expiredExpiryItems?.length, 1);
+
+    // 403 Forbidden and 500 Internal Error propagate (never fall back to zero/unavailable)
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          success: false,
+          error: { code: "FORBIDDEN", message: "Not authorized for this pharmacy." },
+        }),
+        { status: 403, headers: { "content-type": "application/json" } }
+      );
+    await assert.rejects(
+      () => getPharmacyDashboard(baseSession),
+      (err: { status?: number; code?: string }) => err.status === 403 && err.code === "FORBIDDEN"
+    );
+
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          success: false,
+          error: { code: "INTERNAL_ERROR", message: "Database unreachable" },
+        }),
+        { status: 500, headers: { "content-type": "application/json" } }
+      );
+    await assert.rejects(
+      () => getPharmacyDashboard(baseSession),
+      (err: { status?: number }) => err.status === 500
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevBase === undefined) {
+      delete process.env.NEXT_PUBLIC_API_BASE_URL;
+    } else {
+      process.env.NEXT_PUBLIC_API_BASE_URL = prevBase;
+    }
+  }
+});
